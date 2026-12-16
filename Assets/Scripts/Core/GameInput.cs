@@ -98,5 +98,94 @@ namespace DuskDrift
             return Input.GetKeyDown(KeyCode.Escape);
 #endif
         }
+
+        // ---------- Shield / power-ups ----------
+
+        /// <summary>Q on keyboard, left bumper on a gamepad.</summary>
+        public static bool ShieldPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var k = Keyboard.current;
+            var g = Gamepad.current;
+            return (k != null && k.qKey.wasPressedThisFrame) || (g != null && g.leftShoulder.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.Q);
+#endif
+        }
+
+        /// <summary>E on keyboard, X / square on a gamepad.</summary>
+        public static bool PowerUpPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var k = Keyboard.current;
+            var g = Gamepad.current;
+            return (k != null && k.eKey.wasPressedThisFrame) || (g != null && g.buttonWest.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.E);
+#endif
+        }
+
+        // ---------- Mouse ----------
+
+        public static bool MouseGas()
+        {
+#if ENABLE_INPUT_SYSTEM
+            return Mouse.current != null && Mouse.current.leftButton.isPressed;
+#else
+            return Input.GetMouseButton(0);
+#endif
+        }
+
+        public static bool MouseBrake()
+        {
+#if ENABLE_INPUT_SYSTEM
+            return Mouse.current != null && Mouse.current.rightButton.isPressed;
+#else
+            return Input.GetMouseButton(1);
+#endif
+        }
+
+        public static Vector2 MousePosition()
+        {
+#if ENABLE_INPUT_SYSTEM
+            return Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero;
+#else
+            return Input.mousePosition;
+#endif
+        }
+
+        // ---------- Level select ----------
+
+        /// <summary>Keys 1, 2, 3 pick a level. Returns -1 when nothing was pressed.</summary>
+        public static int LevelHotkey()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var k = Keyboard.current;
+            if (k == null) return -1;
+            if (k.digit1Key.wasPressedThisFrame) return 0;
+            if (k.digit2Key.wasPressedThisFrame) return 1;
+            if (k.digit3Key.wasPressedThisFrame) return 2;
+            return -1;
+#else
+            if (Input.GetKeyDown(KeyCode.Alpha1)) return 0;
+            if (Input.GetKeyDown(KeyCode.Alpha2)) return 1;
+            if (Input.GetKeyDown(KeyCode.Alpha3)) return 2;
+            return -1;
+#endif
+        }
+
+        /// <summary>Tab or d-pad right = next level, d-pad left = previous. 0 when nothing was pressed.</summary>
+        public static int LevelCycle()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var k = Keyboard.current;
+            var g = Gamepad.current;
+            if ((k != null && k.tabKey.wasPressedThisFrame) || (g != null && g.dpad.right.wasPressedThisFrame)) return 1;
+            if (g != null && g.dpad.left.wasPressedThisFrame) return -1;
+            return 0;
+#else
+            return Input.GetKeyDown(KeyCode.Tab) ? 1 : 0;
+#endif
+        }
     }
 }
