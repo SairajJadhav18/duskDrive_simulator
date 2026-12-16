@@ -26,8 +26,9 @@ namespace DuskDrift
         public int samples = 750;
         public int decorCount = 140;
 
-        public TrackPath Build(ThemePalette pal, int seed)
+        public TrackPath Build(ThemePalette pal, int seed, DecorStyle decorStyle = DecorStyle.Blobs)
         {
+            Clear();
             // Track geometry is in world space, so keep this object at the origin.
             transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
             transform.localScale = Vector3.one;
@@ -48,8 +49,14 @@ namespace DuskDrift
             Strip(path, "LaneDash", -0.12f, 0.12f, 3, i => (i / 6) % 2 == 0 ? pal.laneLine : (Color?)null);
             StartLine(path);
             Walls(path, wallOff);
-            Decor(path, pal, seed, wallOff + 1.5f);
+            Decor(path, pal, seed, wallOff + 1.5f, decorStyle);
             return path;
+        }
+
+        /// <summary>Remove everything a previous Build created.</summary>
+        public void Clear()
+        {
+            for (int i = transform.childCount - 1; i >= 0; i--) Destroy(transform.GetChild(i).gameObject);
         }
 
         Vector2[] SamplePath()
@@ -166,12 +173,110 @@ namespace DuskDrift
             }
         }
 
-        void Decor(TrackPath p, ThemePalette pal, int seed, float clearance)
+        class Prop
+        {
+            public Sprite sprite;
+            public float weight = 1f;
+            public float minSize = 1f, maxSize = 1f;
+            public bool randomRotation = true;
+            public bool shadow = true;
+            public Color? glow;
+        }
+
+        Prop[] MakeProps(DecorStyle style, ThemePalette pal, System.Random rng)
+        {
+            var d = pal.decor;
+            Color D(int i) => d[Mathf.Clamp(i, 0, d.Length - 1)];
+            var list = new System.Collections.Generic.List<Prop>();
+            switch (style)
+            {
+                case DecorStyle.Beach:
+                    for (int i = 0; i < 3; i++) list.Add(new Prop { sprite = DecorSprites.Palm(D(0), rng), weight = 2f, minSize = 0.9f, maxSize = 1.5f });
+                    list.Add(new Prop { sprite = DecorSprites.Umbrella(D(1), D(2)), weight = 1f, minSize = 0.8f, maxSize = 1.2f });
+                    list.Add(new Prop { sprite = DecorSprites.Umbrella(D(2), Color.Lerp(D(1), D(0), 0.5f)), weight = 0.6f, minSize = 0.8f, maxSize = 1.2f });
+                    for (int i = 0; i < 2; i++) list.Add(new Prop { sprite = DecorSprites.Rock(D(3), rng), weight = 0.7f, minSize = 0.4f, maxSize = 0.9f });
+                    break;
+                case DecorStyle.Desert:
+                    for (int i = 0; i < 2; i++) list.Add(new Prop { sprite = DecorSprites.Cactus(D(0), D(2)), weight = 1.2f, minSize = 0.8f, maxSize = 1.6f });
+                    for (int i = 0; i < 3; i++) list.Add(new Prop { sprite = DecorSprites.Rock(i % 2 == 0 ? D(1) : D(3), rng), weight = 1.4f, minSize = 0.6f, maxSize = 1.9f });
+                    break;
+                case DecorStyle.Castle:
+                    list.Add(new Prop { sprite = DecorSprites.Shoji(D(2), D(3)), weight = 2f, minSize = 1f, maxSize = 1.8f });
+                    list.Add(new Prop { sprite = DecorSprites.Lantern(D(0)), weight = 1f, minSize = 0.9f, maxSize = 1.3f, randomRotation = false, shadow = false, glow = D(0) });
+                    list.Add(new Prop { sprite = DecorSprites.Lantern(D(1)), weight = 1f, minSize = 0.9f, maxSize = 1.3f, randomRotation = false, shadow = false, glow = D(1) });
+                    break;
+                default:
+                    foreach (var c in d)
+                        list.Add(new Prop { sprite = SpriteFactory.Circle(), weight = 1f, minSize = 1.2f, maxSize = 3f, randomRotation = false, shadow = true });
+                    break;
+            }
+            return list.ToArray();
+        }
+
+        void PlaceProp(Transform root, Prop prop, Vector2 pos, float size, System.Random rng, Sprite glowSprite)
+        {
+            float rot = prop.randomRotation ? (float)rng.NextDouble() * 360f : 0f;
+
+            if (prop.shadow)
+            {
+                var sh = new GameObject("Shadow").AddComponent<SpriteRenderer>();
+                sh.sprite = prop.sprite;
+                sh.sharedMaterial = SpriteFactory.UnlitMaterial;
+                sh.color = new Color(0f, 0f, 0f, 0.3f);
+                sh.sortingOrder = 11;
+                sh.transform.SetParent(root, false);
+                sh.transform.localPosition = pos + new Vector2(0.3f, -0.3f) * size;
+                sh.transform.localRotation = Quaternion.Euler(0, 0, rot);
+                sh.transform.localScale = Vector3.one * size;
+            }
+
+            if (prop.glow.HasValue)
+            {
+                var g = new GameObject("Glow").AddComponent<SpriteRenderer>();
+                g.sprite = glowSprite;
+                g.sharedMaterial = SpriteFactory.UnlitMaterial;
+                var gc = prop.glow.Value; gc.a = 0.30f;
+                g.color = gc;
+                g.sortingOrder = 11;
+                g.transform.SetParent(root, false);
+                g.transform.localPosition = pos;
+                g.transform.localScale = Vector3.one * size * 2.6f;
+                var fl = g.gameObject.AddComponent<LanternFlicker>();
+                fl.glow = g; fl.baseScale = size * 2.6f; fl.baseAlpha = 0.30f;
+            }
+
+            var sr = new GameObject("Prop").AddComponent<SpriteRenderer>();
+            sr.sprite = prop.sprite;
+            sr.sharedMaterial = SpriteFactory.UnlitMaterial;
+            sr.sortingOrder = 12;
+            sr.transform.SetParent(root, false);
+            sr.transform.localPosition = pos;
+            sr.transform.localRotation = Quaternion.Euler(0, 0, rot);
+            sr.transform.localScale = Vector3.one * size;
+        }
+
+        void Decor(TrackPath p, ThemePalette pal, int seed, float clearance, DecorStyle style)
         {
             var root = new GameObject("Decor").transform;
             root.SetParent(transform, false);
             var rng = new System.Random(seed);
             float R() => (float)rng.NextDouble();
+
+            var props = MakeProps(style, pal, rng);
+            float totalWeight = 0f;
+            foreach (var pr in props) totalWeight += pr.weight;
+            var glowSprite = DecorSprites.Glow();
+
+            // Lanterns lining the road in the castle level
+            if (style == DecorStyle.Castle)
+            {
+                Prop lamp = null;
+                foreach (var pr in props) if (pr.glow.HasValue) { lamp = pr; break; }
+                int step = Mathf.Max(8, Mathf.RoundToInt(22f / p.Spacing));
+                for (int i = 0; i < p.Count; i += step)
+                    foreach (float side in new[] { 1f, -1f })
+                        PlaceProp(root, lamp, p.Points[i] + p.Normals[i] * side * (clearance - 0.2f), 1f, rng, glowSprite);
+            }
 
             Vector2 min = p.Points[0], max = p.Points[0];
             foreach (var q in p.Points) { min = Vector2.Min(min, q); max = Vector2.Max(max, q); }
@@ -182,37 +287,13 @@ namespace DuskDrift
             {
                 var pos = new Vector2(Mathf.Lerp(min.x, max.x, R()), Mathf.Lerp(min.y, max.y, R()));
                 p.FindNearestGlobal(pos, out float d);
-                if (d < clearance) continue;
+                if (d < clearance + 0.8f) continue;
 
-                float size = Mathf.Lerp(1.2f, 3f, R());
-                Color col = pal.decor[rng.Next(pal.decor.Length)];
-
-                var shadow = new GameObject("Shadow").AddComponent<SpriteRenderer>();
-                shadow.sprite = SpriteFactory.Circle();
-                shadow.sharedMaterial = SpriteFactory.UnlitMaterial;
-                shadow.color = new Color(0, 0, 0, 0.35f);
-                shadow.sortingOrder = 11;
-                shadow.transform.SetParent(root, false);
-                shadow.transform.localPosition = pos + new Vector2(0.25f, -0.25f) * size;
-                shadow.transform.localScale = Vector3.one * size;
-
-                var tree = new GameObject("Tree").AddComponent<SpriteRenderer>();
-                tree.sprite = SpriteFactory.Circle();
-                tree.sharedMaterial = SpriteFactory.UnlitMaterial;
-                tree.color = col;
-                tree.sortingOrder = 12;
-                tree.transform.SetParent(root, false);
-                tree.transform.localPosition = pos;
-                tree.transform.localScale = Vector3.one * size;
-
-                var shine = new GameObject("Shine").AddComponent<SpriteRenderer>();
-                shine.sprite = SpriteFactory.Circle();
-                shine.sharedMaterial = SpriteFactory.UnlitMaterial;
-                shine.color = Color.Lerp(col, Color.white, 0.4f);
-                shine.sortingOrder = 13;
-                shine.transform.SetParent(tree.transform, false);
-                shine.transform.localPosition = new Vector2(-0.18f, 0.18f);
-                shine.transform.localScale = Vector3.one * 0.35f;
+                float pick = R() * totalWeight;
+                Prop chosen = props[props.Length - 1];
+                foreach (var pr in props) { pick -= pr.weight; if (pick <= 0f) { chosen = pr; break; } }
+                float size = Mathf.Lerp(chosen.minSize, chosen.maxSize, R());
+                PlaceProp(root, chosen, pos, size, rng, glowSprite);
                 placed++;
             }
         }

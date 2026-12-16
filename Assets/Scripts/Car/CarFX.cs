@@ -10,16 +10,42 @@ namespace DuskDrift
     {
         CarController car;
         ThemePalette pal;
+        CarSpec spec;
         TrailRenderer skidL, skidR, flame;
+        SpriteRenderer ring;
 
-        public void Init(CarController c, ThemePalette p) { car = c; pal = p; }
+        public void Init(CarController c, ThemePalette p, CarSpec s)
+        {
+            car = c; pal = p; spec = s;
+            var go = new GameObject("ShieldRing");
+            go.transform.SetParent(transform, false);
+            ring = go.AddComponent<SpriteRenderer>();
+            ring.sprite = PickupSprites.ShieldRing();
+            ring.sharedMaterial = SpriteFactory.UnlitMaterial;
+            ring.sortingOrder = 14;
+            ring.enabled = false;
+        }
 
         void LateUpdate()
         {
             if (car == null) return;
-            Toggle(ref skidL, car.IsDrifting, new Vector3(-0.38f, -0.55f), false);
-            Toggle(ref skidR, car.IsDrifting, new Vector3(0.38f, -0.55f), false);
-            Toggle(ref flame, car.IsBoosting, new Vector3(0f, -0.9f), true);
+            float wx = spec.wheelHalfWidth, ay = spec.rearAxleY;
+            Toggle(ref skidL, car.IsDrifting, new Vector3(-wx, ay), false);
+            Toggle(ref skidR, car.IsDrifting, new Vector3(wx, ay), false);
+            Toggle(ref flame, car.IsBoosting, new Vector3(0f, spec.tailY), true);
+
+            bool on = car.ShieldActive;
+            ring.enabled = on;
+            if (on)
+            {
+                // Blink when it is about to run out
+                bool blink = car.ShieldTime < 1f && Mathf.Repeat(Time.time * 8f, 1f) < 0.5f;
+                ring.enabled = !blink;
+                float pulse = 1f + 0.05f * Mathf.Sin(Time.time * 9f);
+                float size = Mathf.Max(spec.colliderSize.y * 1.05f, 2.2f) * pulse;
+                ring.transform.localScale = Vector3.one * size;
+                ring.transform.rotation = Quaternion.identity;
+            }
         }
 
         void Toggle(ref TrailRenderer tr, bool on, Vector3 local, bool isFlame)

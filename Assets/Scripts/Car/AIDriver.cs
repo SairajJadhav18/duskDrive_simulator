@@ -20,6 +20,7 @@ namespace DuskDrift
         float noiseSeed;
         float stuckTimer, reverseTimer, longStuckTimer;
         bool boostRun;
+        float powerUpDelay;
 
         public void Setup(TrackPath t, RacerProgress p, CarController c, float aiSkill)
         {
@@ -59,6 +60,15 @@ namespace DuskDrift
             if (!boostRun && car.Boost01 > 0.6f && bend < 12f) boostRun = true;
             if (car.Boost01 <= 0f || bend > 30f) boostRun = false;
             s.Boost = boostRun;
+
+            // Use whatever power-up we are holding after a short think
+            if (car.Held != PowerUp.None)
+            {
+                powerUpDelay += dt;
+                bool good = car.Held == PowerUp.OilDrop || bend < 15f;
+                if (powerUpDelay > 1.5f && good) { s.PowerUpPressed = true; powerUpDelay = 0f; }
+            }
+            else powerUpDelay = 0f;
 
             // Stuck against a wall: reverse out, and as a last resort hop back onto the road
             if (speed < 1f) { stuckTimer += dt; longStuckTimer += dt; }

@@ -11,24 +11,41 @@ namespace DuskDrift
         public static RaceManager Instance { get; private set; }
 
         public int totalLaps = 3;
-        public float countdownSeconds = 3f;
+
+        [Header("Lights-out start")]
+        public float lightsDelay = 0.8f;
+        public float lightInterval = 0.8f;
+        public Vector2 holdRange = new Vector2(0.7f, 1.8f);
 
         public State CurrentState { get; private set; }
         public float RaceTime { get; private set; }
-        public float CountdownRemaining { get; private set; }
+        /// <summary>Seconds since the start sequence began.</summary>
+        public float StartClock { get; private set; }
+        /// <summary>How many of the five start lights are on (0 to 5).</summary>
+        public int LightsLit { get; private set; }
+        /// <summary>Seconds since the lights went out. Negative until they do.</summary>
+        public float SinceLightsOut => CurrentState == State.Countdown ? -1f : RaceTime;
+        float holdTime;
         public bool Paused { get; private set; }
         public RacerProgress Player { get; private set; }
         public readonly List<RacerProgress> Racers = new List<RacerProgress>();
         public readonly List<RacerProgress> Standings = new List<RacerProgress>();
         public float BestLapRecord { get; private set; } = -1f;
 
-        const string BestLapKey = "DuskDrift.BestLap";
+        string bestLapKey = "DuskDrift.BestLap";
         int finishedCount;
 
         void Awake()
         {
             Instance = this;
-            BestLapRecord = PlayerPrefs.GetFloat(BestLapKey, -1f);
+            BestLapRecord = PlayerPrefs.GetFloat(bestLapKey, -1f);
+        }
+
+        /// <summary>Best laps are saved per level.</summary>
+        public void SetLevelKey(string key)
+        {
+            bestLapKey = "DuskDrift.BestLap." + key;
+            BestLapRecord = PlayerPrefs.GetFloat(bestLapKey, -1f);
         }
 
         void OnDestroy()
@@ -47,7 +64,9 @@ namespace DuskDrift
         {
             finishedCount = 0;
             RaceTime = 0f;
-            CountdownRemaining = countdownSeconds;
+            StartClock = 0f;
+            LightsLit = 0;
+            holdTime = Random.Range(holdRange.x, holdRange.y);   // nobody can anticipate the start
             CurrentState = State.Countdown;
             foreach (var r in Racers) r.car.InputEnabled = false;
         }
@@ -56,6 +75,7 @@ namespace DuskDrift
         {
             SetPaused(false);
             foreach (var r in Racers) r.ResetToSpawn();
+            foreach (var p in FindObjectsByType<Pickup>(FindObjectsSortMode.None)) p.ResetPickup();
             StartRace();
         }
 
@@ -73,9 +93,12 @@ namespace DuskDrift
 
             if (CurrentState == State.Countdown)
             {
-                CountdownRemaining -= Time.deltaTime;
-                if (CountdownRemaining <= 0f)
+                StartClock += Time.deltaTime;
+                LightsLit = Mathf.Clamp(Mathf.FloorToInt((StartClock - lightsDelay) / lightInterval) + 1, 0, 5);
+                float lightsOutAt = lightsDelay + 4f * lightInterval + holdTime;
+                if (StartClock >= lightsOutAt)
                 {
+                    LightsLit = 0;
                     CurrentState = State.Racing;
                     RaceTime = 0f;
                     foreach (var r in Racers) r.car.InputEnabled = true;
@@ -112,7 +135,7 @@ namespace DuskDrift
                 if (r.IsPlayer && (BestLapRecord < 0f || lapTime < BestLapRecord))
                 {
                     BestLapRecord = lapTime;
-                    PlayerPrefs.SetFloat(BestLapKey, lapTime);
+                    PlayerPrefs.SetFloat(bestLapKey, lapTime);
                     PlayerPrefs.Save();
                 }
             }

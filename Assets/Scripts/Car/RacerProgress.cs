@@ -55,6 +55,7 @@ namespace DuskDrift
             FinishTime = 0f;
             FinishPlace = 0;
             LastLapTime = BestLapTime = -1f;
+            car.ShieldCharges = IsPlayer ? 1 : 0;
             if (IsPlayer && humanInput != null) car.input = humanInput;
         }
 
@@ -65,7 +66,9 @@ namespace DuskDrift
             Vector2 t = track.Tangent(i);
             var fx = GetComponent<CarFX>();
             if (fx != null) fx.ResetFX();
+            int shield = car.ShieldCharges; var held = car.Held; int coins = car.Coins;
             car.ResetState(track.Point(i), Mathf.Atan2(t.y, t.x) * Mathf.Rad2Deg - 90f);
+            car.ShieldCharges = shield; car.Held = held; car.Coins = coins;
         }
 
         void FixedUpdate()
