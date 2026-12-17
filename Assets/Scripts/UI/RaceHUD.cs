@@ -8,12 +8,15 @@ namespace DuskDrift
     /// a round minimap bottom-left, the neon rev dial bottom-right with boost, shield and item slots beside it,
     /// rival name tags over their cars, the lights-out gantry, results and pause.
     /// </summary>
-    public class RaceHUD : MonoBehaviour
+    public partial class RaceHUD : MonoBehaviour
     {
         public RaceWorld world;
         public RaceFrame frame;
         public bool paused;
         public float bestLapRecord = -1f;
+        /// <summary>Best finishing time on this track with this car before the current race (-1 if none).</summary>
+        public float bestRaceRecord = -1f;
+        public System.Action OnRestart, OnContinue, OnGarage, OnResume;
 
         static readonly Color Cyan = new Color(0.32f, 0.90f, 1f);
         static readonly Color Pink = new Color(1f, 0.30f, 0.55f);
@@ -224,12 +227,7 @@ namespace DuskDrift
                     new GUIStyle(tiny) { alignment = TextAnchor.UpperCenter }, new Color(text.r, text.g, text.b, 0.75f));
 
             if (p.Finished) Results(W, H);
-            if (paused)
-            {
-                Box(new Rect(0, 0, W, H), new Color(0f, 0f, 0f, 0.5f));
-                Label(centre, "PAUSED", huge, text);
-                Label(new Rect(0, centre.yMax, W, 50f * s), "ESC resume  ·  R restart  ·  G garage  ·  1 2 3 change track", new GUIStyle(mid) { alignment = TextAnchor.UpperCenter }, text);
-            }
+            if (paused) PauseMenu(W, H);
         }
 
         bool WorksAhead(Racer p)
@@ -451,28 +449,6 @@ namespace DuskDrift
             var pp = G(path[world.Track.SegmentAt(world.Player.Z)]);
             Circle(pp, 12f * s, Color.white);
             Circle(pp, 8f * s, world.Player.Color);
-        }
-
-        // ---------------- results ----------------
-
-        void Results(float W, float H)
-        {
-            float w = 820 * s, rowH = 52 * s;
-            float h = 170 * s + rowH * world.Standings.Count;
-            var panel = new Rect((W - w) / 2f, (H - h) / 2f, w, h);
-            Box(panel, new Color(0.05f, 0.04f, 0.1f, 0.88f));
-            var p = world.Player;
-            Label(new Rect(panel.x + 40 * s, panel.y + 20 * s, w, 80 * s), $"FINISHED  {p.FinishPlace}{Ordinal(p.FinishPlace)}", big, world.Theme.palette.laneLine);
-            Label(new Rect(panel.x, panel.y + 36 * s, w - 40 * s, 50 * s), $"STYLE {p.Style:N0}   COINS {p.Coins}", midRight, Gold);
-            for (int i = 0; i < world.Standings.Count; i++)
-            {
-                var r = world.Standings[i];
-                float y = panel.y + 120 * s + i * rowH;
-                Box(new Rect(panel.x + 40 * s, y + 12 * s, 22 * s, 22 * s), r.Color);
-                Label(new Rect(panel.x + 80 * s, y, 500 * s, rowH), $"{i + 1}. {r.Name}   {CarSpec.Get(r.Spec.model).name}", mid, r.IsPlayer ? world.Theme.palette.laneLine : world.Theme.palette.uiText);
-                Label(new Rect(panel.x, y, w - 40 * s, rowH), r.Finished ? FormatTime(r.FinishTime) : "racing…", midRight, world.Theme.palette.uiText);
-            }
-            Label(new Rect(panel.x, panel.yMax + 16 * s, w, 50 * s), "R race again  ·  G garage  ·  1 2 3 change track", new GUIStyle(mid) { alignment = TextAnchor.UpperCenter }, world.Theme.palette.uiText);
         }
 
         void OnDestroy()

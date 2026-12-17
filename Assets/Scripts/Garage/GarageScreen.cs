@@ -42,7 +42,14 @@ namespace DuskDrift
 
         static readonly Color Accent = ThemePalette.Hex("#FFD166");
         static readonly Color Ink = ThemePalette.Hex("#FFF6E5");
-        static readonly Color PanelCol = new Color(0.05f, 0.04f, 0.12f, 0.78f);
+        static readonly Color[] BarColors =
+        {
+            new Color(0.30f, 0.62f, 1f),    // speed: blue
+            new Color(0.95f, 0.28f, 0.25f), // braking: red
+            new Color(0.32f, 0.82f, 0.30f), // traction: green
+            new Color(1f, 0.62f, 0.15f),    // power: orange
+            new Color(0.70f, 0.45f, 0.95f), // weight: purple
+        };
         static readonly string[] TrackBlurb =
         {
             "Palm-lined seaside sprint at sunset",
@@ -289,14 +296,14 @@ namespace DuskDrift
             if (e.type == EventType.MouseDrag && dragging) { angle += (e.mousePosition.x - dragLast) * 0.5f; dragLast = e.mousePosition.x; }
             if (e.type == EventType.MouseUp) dragging = false;
 
+            float k = Mathf.Max(1f, Mathf.Round(4f * s));
+
             // ---- top left: back arrow, name, class badge, track picker ----
             float x0 = 48f * s, y0 = 40f * s;
             if (CanGoBack)
             {
                 var back = new Rect(x0, y0 + 14f * s, 64f * s, 64f * s);
-                Box(back, PanelCol);
-                Label(back, "<", button, Ink);
-                if (Clicked(back)) { Back?.Invoke(); return; }
+                if (UiKit.IconButton(back, Glyph.Back, ButtonSkin.Orange, k)) { Back?.Invoke(); return; }
                 x0 += 88f * s;
             }
             Label(new Rect(x0, y0, 900f * s, 100f * s), spec.name, title, Ink);
@@ -309,73 +316,66 @@ namespace DuskDrift
 
             float ty = y0 + 250f * s;
             Label(new Rect(x0 + 4f * s, ty, 200f * s, 30f * s), "TRACK", hint, new Color(1f, 1f, 1f, 0.7f));
-            var left = new Rect(x0, ty + 34f * s, 48f * s, 52f * s);
-            var right = new Rect(x0 + 470f * s, ty + 34f * s, 48f * s, 52f * s);
-            Box(new Rect(left.x, left.y, right.xMax - left.x, left.height), PanelCol);
-            Label(left, "<", button, Accent);
-            Label(right, ">", button, Accent);
+            var left = new Rect(x0, ty + 34f * s, 56f * s, 56f * s);
+            var right = new Rect(x0 + 470f * s, ty + 34f * s, 56f * s, 56f * s);
+            UiKit.Inset(new Rect(left.xMax + 4f * s, left.y + 2f * s, right.x - left.xMax - 8f * s, left.height - 4f * s), k);
+            bool trackL = UiKit.IconButton(left, Glyph.Left, ButtonSkin.Orange, k);
+            bool trackR = UiKit.IconButton(right, Glyph.Right, ButtonSkin.Orange, k);
             var theme = LevelThemes.Get(Level);
-            Label(new Rect(left.xMax + 10f * s, left.y, 400f * s, left.height), theme.name, trackStyle, Ink);
+            Label(new Rect(left.xMax + 18f * s, left.y, 400f * s, left.height), theme.name, trackStyle, Ink);
             Label(new Rect(x0 + 4f * s, left.yMax + 6f * s, 520f * s, 30f * s), $"{(int)Level + 1}/3  ·  {TrackBlurb[(int)Level]}", cardType, new Color(1f, 1f, 1f, 0.75f));
-            if (Clicked(left)) ChangeLevel(-1);
-            if (Clicked(right)) ChangeLevel(1);
+            if (trackL) ChangeLevel(-1);
+            if (trackR) ChangeLevel(1);
 
             // ---- under the car: model picker ----
             var models = CarArtCatalog.ForClass(Car);
             int mi = System.Array.IndexOf(models, ArtId);
             float mw = 560f * s, mx = W * 0.5f - mw * 0.5f, my = H * 0.77f;
-            var mLeft = new Rect(mx, my, 48f * s, 52f * s);
-            var mRight = new Rect(mx + mw - 48f * s, my, 48f * s, 52f * s);
-            Box(new Rect(mx, my, mw, 52f * s), PanelCol);
-            Label(mLeft, "<", button, Accent);
-            Label(mRight, ">", button, Accent);
+            var mLeft = new Rect(mx, my, 56f * s, 56f * s);
+            var mRight = new Rect(mx + mw - 56f * s, my, 56f * s, 56f * s);
+            UiKit.Inset(new Rect(mLeft.xMax + 4f * s, my + 2f * s, mRight.x - mLeft.xMax - 8f * s, 52f * s), k);
+            bool modelL = UiKit.IconButton(mLeft, Glyph.Left, ButtonSkin.Orange, k);
+            bool modelR = UiKit.IconButton(mRight, Glyph.Right, ButtonSkin.Orange, k);
             var mid = new GUIStyle(trackStyle) { alignment = TextAnchor.MiddleCenter };
-            Label(new Rect(mLeft.xMax, my, mw - 96f * s, 52f * s), art != null ? $"{art.DisplayName}  ·  {art.Body}  {mi + 1}/{models.Length}" : "", mid, Ink);
-            if (Clicked(mLeft)) ChangeModel(-1);
-            if (Clicked(mRight)) ChangeModel(1);
+            Label(new Rect(mLeft.xMax, my + 2f * s, mw - 112f * s, 52f * s), art != null ? $"{art.DisplayName}  ·  {art.Body}  {mi + 1}/{models.Length}" : "", mid, Ink);
+            if (modelL) ChangeModel(-1);
+            if (modelR) ChangeModel(1);
 
             // ---- right: stat sheet ----
-            float pw = 470f * s, px = W - pw - 48f * s, py = 110f * s, rowH = 116f * s;
-            Box(new Rect(px, py, pw, rowH * 5f + 70f * s), PanelCol);
-            Label(new Rect(px + 24f * s, py + 14f * s, pw, 40f * s), "SPECS", cardName, Accent);
+            float pw = 500f * s, px = W - pw - 48f * s, py = 110f * s, rowH = 116f * s;
+            UiKit.Panel(new Rect(px, py, pw, rowH * 5f + 70f * s), k);
+            Label(new Rect(px + 46f * s, py + 30f * s, pw, 40f * s), "SPECS", cardName, Accent);
             string[] names = { "SPEED", "BRAKING", "TRACTION", "POWER", "WEIGHT" };
             float[] vals = { spec.SpeedStat, spec.BrakingStat, spec.TractionStat, spec.PowerStat, spec.WeightStat };
             for (int i = 0; i < 5; i++)
             {
                 float ry = py + 56f * s + i * rowH;
-                Label(new Rect(px + 24f * s, ry, 300f * s, 70f * s), names[i], statLabel, new Color(1f, 1f, 1f, 0.8f));
-                Label(new Rect(px, ry, pw - 24f * s, 76f * s), Mathf.RoundToInt(vals[i] * 10f).ToString(), statNum, Ink);
-                float bw = (pw - 48f * s - 9f * 4f * s) / 10f;
-                for (int k = 0; k < 10; k++)
-                {
-                    bool on = vals[i] >= k + 0.5f;
-                    Box(new Rect(px + 24f * s + k * (bw + 4f * s), ry + 82f * s, bw, 14f * s), on ? Accent : new Color(1f, 1f, 1f, 0.12f));
-                }
+                Label(new Rect(px + 50f * s, ry, 300f * s, 70f * s), names[i], statLabel, new Color(1f, 1f, 1f, 0.8f));
+                Label(new Rect(px, ry, pw - 50f * s, 76f * s), Mathf.RoundToInt(vals[i] * 10f).ToString(), statNum, Ink);
+                UiKit.Bar(new Rect(px + 46f * s, ry + 76f * s, pw - 92f * s, 30f * s), vals[i] / 10f, BarColors[i], k * 0.5f);
             }
 
             // ---- bottom: car cards ----
-            float cw = 300f * s, ch = 150f * s, cy = H - ch - 40f * s, cx = 48f * s;
+            float cw = 330f * s, ch = 150f * s, cy = H - ch - 40f * s, cx = 48f * s;
             for (int i = 0; i < CarSpec.Count; i++)
             {
                 var cs = CarSpec.Get((CarModel)i);
-                var r = new Rect(cx + i * (cw + 20f * s), cy, cw, ch);
+                var r = new Rect(cx + i * (cw + 16f * s), cy, cw, ch);
                 bool sel = (int)Car == i;
-                if (sel) Box(new Rect(r.x - 4f * s, r.y - 4f * s, r.width + 8f * s, r.height + 8f * s), Accent);
-                Box(r, sel ? new Color(0.12f, 0.10f, 0.24f, 0.95f) : PanelCol);
+                UiKit.Nine(r, UiKit.ButtonTex(sel ? ButtonSkin.Orange : ButtonSkin.Steel), UiArt.ButtonSize, UiArt.ButtonBorder, k, Color.white);
+                if (sel) UiKit.Nine(new Rect(r.x + 3f * k, r.y + 3f * k, r.width - 6f * k, r.height - 6f * k), UiKit.ButtonTex(ButtonSkin.Steel), UiArt.ButtonSize, UiArt.ButtonBorder, k * 0.5f, Color.white);
                 GUI.DrawTextureWithTexCoords(new Rect(r.x + 6f * s, r.y + 15f * s, 128f * s, 120f * s), Icon(artIds[i]), new Rect(0.18f, 0.12f, 0.64f, 0.6f));
-                Label(new Rect(r.x + 140f * s, r.y + 30f * s, 160f * s, 30f * s), cs.name, cardName, sel ? Accent : Ink);
+                Label(new Rect(r.x + 140f * s, r.y + 30f * s, 175f * s, 30f * s), cs.name.Replace("MONSTER ", ""), cardName, sel ? Accent : Ink);
                 Label(new Rect(r.x + 140f * s, r.y + 64f * s, 160f * s, 30f * s), cs.type, cardType, new Color(1f, 1f, 1f, 0.75f));
                 Label(new Rect(r.x + 140f * s, r.y + 94f * s, 160f * s, 30f * s), $"TOP {Mathf.RoundToInt(cs.TopSpeed * 0.024f)} km/h", cardType, new Color(1f, 1f, 1f, 0.75f));
                 if (Clicked(r)) PickCar((CarModel)i);
             }
 
             // ---- bottom right: select ----
-            var sel2 = new Rect(W - 360f * s - 48f * s, H - 110f * s - 60f * s, 360f * s, 110f * s);
-            float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 4f);
-            Box(sel2, new Color(Accent.r * pulse, Accent.g * pulse, Accent.b * pulse));
-            old = button.normal.textColor; button.normal.textColor = ThemePalette.Hex("#1B1530");
-            GUI.Label(sel2, "SELECT  >", button); button.normal.textColor = old;
-            if (Clicked(sel2)) { Selected?.Invoke(Car, ArtId, Level); return; }
+            float pulse = 1f + 0.025f * Mathf.Sin(Time.unscaledTime * 4f);
+            var selBase = new Rect(W - 408f * s, H - 170f * s, 360f * s, 110f * s);
+            var sel2 = new Rect(selBase.center.x - selBase.width * pulse / 2f, selBase.center.y - selBase.height * pulse / 2f, selBase.width * pulse, selBase.height * pulse);
+            if (UiKit.Button(sel2, "SELECT  >", button, ButtonSkin.Green, k, ThemePalette.Hex("#FFF6E5"))) { Selected?.Invoke(Car, ArtId, Level); return; }
 
             Label(new Rect(0, H - 34f * s, W, 30f * s),
                 "A/D or click a card: change car  ·  Q/E: change model  ·  W/S: change track  ·  drag: turn the car  ·  ENTER: race" + (CanGoBack ? "  ·  ESC: back" : ""),

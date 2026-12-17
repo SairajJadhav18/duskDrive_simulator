@@ -23,7 +23,7 @@ namespace DuskDrift
         float tile;
         Vector3 camHome;
 
-        const float TexelsPerUnit = 18f;   // horizon art: 256 px textures, 18 px per screen unit
+        const float TexelsPerUnit = HorizonArt.Size / (256f / 18f);   // horizon art: 512 px textures, 36 px per screen unit
 
         public void Init(RaceFrame frame, Camera camera)
         {
@@ -37,7 +37,7 @@ namespace DuskDrift
             cam.backgroundColor = theme.skyHorizon;
             camHome = new Vector3(0f, 0f, -10f);
             cam.transform.position = camHome;
-            tile = 256f / TexelsPerUnit;
+            tile = HorizonArt.Size / TexelsPerUnit;
 
             // Sky
             skyMat = Own(new Material(Materials.Unlit) { name = "Sky" });

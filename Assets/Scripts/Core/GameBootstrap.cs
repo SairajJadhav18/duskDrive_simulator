@@ -122,12 +122,36 @@ namespace DuskDrift
             hud.world = world;
             hud.frame = frame;
             hud.bestLapRecord = PlayerPrefs.GetFloat(BestKey, -1f);
+            hud.bestRaceRecord = PlayerPrefs.GetFloat(BestRaceKey, -1f);
+            hud.OnRestart = Restart;
+            hud.OnContinue = NextTrack;
+            hud.OnGarage = () => { paused = false; ShowGarage(); };
+            hud.OnResume = () => paused = false;
+            raceSaved = false;
 
             world.StartRace();
             ShowRace();
         }
 
         string BestKey => $"DuskDrift.BestLap.{level}.{car}";
+        string BestRaceKey => $"DuskDrift.BestRace.{level}.{car}";
+        bool raceSaved;
+
+        void Restart()
+        {
+            paused = false;
+            world.Player.Input = new PlayerDriver();
+            hud.bestRaceRecord = PlayerPrefs.GetFloat(BestRaceKey, -1f);
+            raceSaved = false;
+            world.StartRace();
+        }
+
+        void NextTrack()
+        {
+            paused = false;
+            level = (LevelId)(((int)level + 1) % LevelThemes.Count);
+            BuildRace();
+        }
 
         void Update()
         {
@@ -139,20 +163,22 @@ namespace DuskDrift
             if (hot >= 0) { level = (LevelId)hot; BuildRace(); return; }
             int cycle = GameInput.LevelCycle();
             if (cycle != 0) { level = (LevelId)(((int)level + cycle + LevelThemes.Count) % LevelThemes.Count); BuildRace(); return; }
-            if (GameInput.RestartPressed())
-            {
-                paused = false;
-                world.Player.Input = new PlayerDriver();
-                world.StartRace();
-            }
+            if (GameInput.RestartPressed()) Restart();
+            if (world.Player.Finished && GameInput.ConfirmPressed()) { NextTrack(); return; }
             if (GameInput.PausePressed()) paused = !paused;
 
             if (!paused) world.Step(Time.deltaTime);
             raceRenderer.Paused = paused;
             hud.paused = paused;
 
-            // Save the best lap per track and car
+            // Save the best lap and best race time per track and car
             var p = world.Player;
+            if (p.Finished && !raceSaved)
+            {
+                raceSaved = true;
+                float prev = PlayerPrefs.GetFloat(BestRaceKey, -1f);
+                if (prev < 0f || p.FinishTime < prev) { PlayerPrefs.SetFloat(BestRaceKey, p.FinishTime); PlayerPrefs.Save(); }
+            }
             if (p.BestLapTime > 0f && (hud.bestLapRecord < 0f || p.BestLapTime < hud.bestLapRecord - 0.001f))
             {
                 hud.bestLapRecord = p.BestLapTime;
