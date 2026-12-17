@@ -8,6 +8,7 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 
 ## What's in it
 
+- **Menus**: animated synth-sunset title screen (Play, Settings, Quit), a pause menu (Resume, Restart, Settings, Garage, Main menu) and a settings screen with master, music and effects volume, mouse steering on/off, mouse sensitivity and a controls cheat sheet. Settings are saved. Audio code reads `GameSettings.Music` and `GameSettings.Sfx`.
 - **Garage**: pick a racecar, dune buggy or monster truck on a lit turntable, with three models per class. The car spins a full 360° when you change it, and you can drag it round with the mouse. Stats sheet on the right (speed, braking, traction, power, weight), car cards along the bottom, track picker under the name.
 - **Three tracks**: Sunset Beach, Golden Dunes and Endless Castle (an original lantern-lit castle at night), each with its own sky, sun or moon, scrolling horizon layers, roadside scenery, hills and bends.
 - **Five-lane road** with bend warning signs, a start gantry, barriers and fog.
