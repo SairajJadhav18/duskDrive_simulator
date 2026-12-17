@@ -3,19 +3,39 @@ using UnityEngine;
 
 namespace DuskDrift
 {
-    /// <summary>Collects coloured quads (in screen units, y up). The renderer turns them into a mesh.</summary>
+    /// <summary>
+    /// Collects textured, coloured quads (in screen units, y up). The renderer turns them into one mesh,
+    /// drawn in the order the quads were added, so painting far to near gives correct overlap.
+    /// Flat-coloured quads sample a white pixel of the sprite atlas.
+    /// </summary>
     public class QuadBuffer
     {
-        public readonly List<Vector3> Verts = new List<Vector3>(8192);
-        public readonly List<Color> Colors = new List<Color>(8192);
+        public readonly List<Vector3> Verts = new List<Vector3>(16384);
+        public readonly List<Vector2> UVs = new List<Vector2>(16384);
+        public readonly List<Color> Colors = new List<Color>(16384);
         public int QuadCount => Verts.Count / 4;
 
-        public void Clear() { Verts.Clear(); Colors.Clear(); }
+        /// <summary>UV of a pure white texel in the atlas (set by the atlas when it is built).</summary>
+        public Vector2 WhiteUV;
 
+        public void Clear() { Verts.Clear(); UVs.Clear(); Colors.Clear(); }
+
+        /// <summary>Flat colour quad. Corners: bottom-left, bottom-right, top-right, top-left.</summary>
         public void Quad(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, Color c)
         {
             Verts.Add(new Vector3(x0, y0, 0f)); Verts.Add(new Vector3(x1, y1, 0f));
             Verts.Add(new Vector3(x2, y2, 0f)); Verts.Add(new Vector3(x3, y3, 0f));
+            UVs.Add(WhiteUV); UVs.Add(WhiteUV); UVs.Add(WhiteUV); UVs.Add(WhiteUV);
+            Colors.Add(c); Colors.Add(c); Colors.Add(c); Colors.Add(c);
+        }
+
+        /// <summary>Textured quad. uv = (uMin, vMin, uMax, vMax). Corners as for Quad.</summary>
+        public void Tex(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, Vector4 uv, Color c)
+        {
+            Verts.Add(new Vector3(x0, y0, 0f)); Verts.Add(new Vector3(x1, y1, 0f));
+            Verts.Add(new Vector3(x2, y2, 0f)); Verts.Add(new Vector3(x3, y3, 0f));
+            UVs.Add(new Vector2(uv.x, uv.y)); UVs.Add(new Vector2(uv.z, uv.y));
+            UVs.Add(new Vector2(uv.z, uv.w)); UVs.Add(new Vector2(uv.x, uv.w));
             Colors.Add(c); Colors.Add(c); Colors.Add(c); Colors.Add(c);
         }
     }
@@ -46,7 +66,7 @@ namespace DuskDrift
         public RoadTrack Track;
         public float ViewH = 10f, ViewW = 17.78f;
         public float CameraDepth = 0.86f;       // 1 / tan(fov / 2)
-        public float CameraHeight = 850f;
+        public float CameraHeight = 720f;
         public float PlayerDistance;           // how far ahead of the camera the player's car sits
         public float HorizonShift = 0.9f;      // horizon height above screen centre (screen units)
         public int DrawDistance = 240;
@@ -61,7 +81,6 @@ namespace DuskDrift
         public float[] Top;          // highest screen y covered by nearer segments
         public int[] SegIndex;
         public bool[] Looped;
-        public int Slots;
 
         public float CameraZ, CameraX, CameraY, PlayerX;
         public int BaseIndex;
@@ -73,11 +92,6 @@ namespace DuskDrift
         {
             Track = track;
             PlayerDistance = CameraHeight * CameraDepth;
-            Allocate();
-        }
-
-        void Allocate()
-        {
             P1 = new Proj[DrawDistance]; P2 = new Proj[DrawDistance];
             Drawn = new bool[DrawDistance]; Top = new float[DrawDistance];
             SegIndex = new int[DrawDistance]; Looped = new bool[DrawDistance];
@@ -113,7 +127,6 @@ namespace DuskDrift
 
             float x = 0f, dx = -(t.Curve[BaseIndex] * BasePercent);
             float top = -ViewH;       // below the bottom of the screen
-            Slots = DrawDistance;
 
             for (int n = 0; n < DrawDistance; n++)
             {
@@ -121,7 +134,6 @@ namespace DuskDrift
                 int idx = abs % N;
                 bool looped = abs >= N;
                 float z1 = idx * RoadTrack.SegLen - (looped ? CameraZ - t.Length : CameraZ);
-                // idx*SegLen - position  (+ trackLength once we have wrapped round)
                 float y1 = t.Y[idx], y2 = t.Y[idx + 1];
 
                 P1[n] = Project(x, y1, z1 + CameraZ, CameraX, CameraY, CameraZ);
@@ -148,17 +160,17 @@ namespace DuskDrift
             return 1f - 1f / Mathf.Exp(d * d * s.fogDensity);
         }
 
-        /// <summary>Emit the ground (grass, rumble strips, road, lane dashes) near to far, then the barriers far to near.</summary>
-        public void BuildMesh(QuadBuffer q, RoadStyle s)
+        static readonly float[] LaneLines = { -0.6f, -0.2f, 0.2f, 0.6f };
+
+        /// <summary>The ground (grass, rumble strips, road, lane dashes), near to far, clipped against nearer hills.</summary>
+        public void BuildGround(QuadBuffer q, RoadStyle s)
         {
-            q.Clear();
             float halfW = ViewW / 2f + 1f;
             for (int n = 0; n < DrawDistance; n++)
             {
                 if (!Drawn[n]) continue;
                 var a = P1[n]; var b = P2[n];
                 float top = Top[n];
-                // Clip the near end to the part not already covered
                 float x1 = a.x, y1 = a.y, w1 = a.w;
                 if (y1 < top)
                 {
@@ -182,59 +194,84 @@ namespace DuskDrift
                 q.Quad(x1 + w1, y1, x1 + w1 + r1, y1, x2 + w2 + r2, y2, x2 + w2, y2, rumble);
                 q.Quad(x1 - w1, y1, x1 + w1, y1, x2 + w2, y2, x2 - w2, y2, road);
 
+                // Solid edge lines, then the four dashed lane dividers of the five-lane road
+                Color lane = Fog(s.lane, s.fog, fog);
+                float e1 = w1 * 0.018f, e2 = w2 * 0.018f;
+                foreach (float side in new[] { -0.955f, 0.955f })
+                    q.Quad(x1 + w1 * side - e1, y1, x1 + w1 * side + e1, y1, x2 + w2 * side + e2, y2, x2 + w2 * side - e2, y2, lane);
                 if (light)
-                {
-                    float l1 = w1 * 0.025f, l2 = w2 * 0.025f;
-                    q.Quad(x1 - l1, y1, x1 + l1, y1, x2 + l2, y2, x2 - l2, y2, Fog(s.lane, s.fog, fog));
-                }
+                    foreach (float lx in LaneLines)
+                        q.Quad(x1 + w1 * lx - e1, y1, x1 + w1 * lx + e1, y1, x2 + w2 * lx + e2, y2, x2 + w2 * lx - e2, y2, lane);
             }
+        }
 
-            // Barriers: far to near so that near ones overlap far ones
-            for (int n = DrawDistance - 1; n >= 0; n--)
+        /// <summary>The two barrier walls of one slot.</summary>
+        public void BuildBarrier(QuadBuffer q, RoadStyle s, int n)
+        {
+            if (!Drawn[n]) return;
+            var a = P1[n]; var b = P2[n];
+            float top = Top[n];
+            float x1 = a.x, y1 = a.y, w1 = a.w, sc1 = a.scale;
+            if (y1 < top)
             {
-                if (!Drawn[n]) continue;
-                var a = P1[n]; var b = P2[n];
-                float top = Top[n];
-                float x1 = a.x, y1 = a.y, w1 = a.w, sc1 = a.scale;
-                if (y1 < top)
-                {
-                    float u = (top - a.y) / (b.y - a.y);
-                    x1 = Mathf.Lerp(a.x, b.x, u); w1 = Mathf.Lerp(a.w, b.w, u); y1 = top;
-                    sc1 = Mathf.Lerp(a.scale, b.scale, u);
-                }
-                int idx = SegIndex[n];
-                float fog = FogAmount(n, s);
-                Color wall = Fog((idx / 4) % 2 == 0 ? s.wallLight : s.wallDark, s.fog, fog);
-                Color cap = Fog(s.wallTop, s.fog, fog);
-                float h1 = sc1 * WallHeight * K, h2 = b.scale * WallHeight * K;
-                float c1 = h1 * 0.22f, c2 = h2 * 0.22f;
-                foreach (float side in new[] { -1f, 1f })
-                {
-                    float bx1 = x1 + side * w1 * WallOffset, bx2 = b.x + side * b.w * WallOffset;
-                    q.Quad(bx1, y1, bx2, b.y, bx2, b.y + h2, bx1, y1 + h1, wall);
-                    q.Quad(bx1, y1 + h1 - c1, bx2, b.y + h2 - c2, bx2, b.y + h2, bx1, y1 + h1, cap);
-                }
+                float u = (top - a.y) / (b.y - a.y);
+                x1 = Mathf.Lerp(a.x, b.x, u); w1 = Mathf.Lerp(a.w, b.w, u); y1 = top;
+                sc1 = Mathf.Lerp(a.scale, b.scale, u);
             }
+            int idx = SegIndex[n];
+            float fog = FogAmount(n, s);
+            Color wall = Fog((idx / 4) % 2 == 0 ? s.wallLight : s.wallDark, s.fog, fog);
+            Color cap = Fog(s.wallTop, s.fog, fog);
+            float h1 = sc1 * WallHeight * K, h2 = b.scale * WallHeight * K;
+            float c1 = h1 * 0.22f, c2 = h2 * 0.22f;
+            for (int k = 0; k < 2; k++)
+            {
+                float side = k == 0 ? -1f : 1f;
+                float bx1 = x1 + side * w1 * WallOffset, bx2 = b.x + side * b.w * WallOffset;
+                q.Quad(bx1, y1, bx2, b.y, bx2, b.y + h2, bx1, y1 + h1, wall);
+                q.Quad(bx1, y1 + h1 - c1, bx2, b.y + h2 - c2, bx2, b.y + h2, bx1, y1 + h1, cap);
+            }
+        }
+
+        /// <summary>Ground first, then every barrier far to near (no sprites). Used by previews.</summary>
+        public void BuildMesh(QuadBuffer q, RoadStyle s)
+        {
+            q.Clear();
+            BuildGround(q, s);
+            for (int n = DrawDistance - 1; n >= 0; n--) BuildBarrier(q, s, n);
         }
 
         // ---------------- placing sprites ----------------
 
-        /// <summary>Screen position and scale of something at (z, lateral) on the road. Returns false if it is not visible.</summary>
-        public bool Place(float z, float lateral, out float sx, out float sy, out float scale, out int slot)
+        /// <summary>
+        /// Screen position (bottom-centre) and scale of something at (z, lateral) on the road.
+        /// clipY is the highest screen y covered by nearer road: anything below it is hidden behind a crest.
+        /// Returns false if it is behind the camera or beyond the draw distance.
+        /// </summary>
+        public bool Place(float z, float lateral, out float sx, out float sy, out float scale, out int slot, out float clipY)
         {
-            sx = sy = scale = 0f; slot = 0;
+            sx = sy = scale = clipY = 0f; slot = 0;
             float rel = Track.DeltaZ(CameraZ, z);
             if (rel < 0f) rel += Track.Length;
-            int n = (int)(rel / RoadTrack.SegLen);
-            if (n < 1 || n >= DrawDistance - 1) return false;
+            float fromBase = rel + BasePercent * RoadTrack.SegLen;
+            int n = (int)(fromBase / RoadTrack.SegLen);
+            if (n < 0 || n >= DrawDistance - 1) return false;
             slot = n;
-            if (!Drawn[n]) return false;
-            float pct = (rel - n * RoadTrack.SegLen) / RoadTrack.SegLen;
             var a = P1[n]; var b = P2[n];
+            float pct = (fromBase - n * RoadTrack.SegLen) / RoadTrack.SegLen;
+            float camZ = Mathf.Lerp(a.camZ, b.camZ, pct);
+            if (camZ <= CameraDepth * 2f) return false;
             scale = Mathf.Lerp(a.scale, b.scale, pct);
             sx = Mathf.Lerp(a.x, b.x, pct) + scale * lateral * RoadTrack.HalfWidth * K;
             sy = Mathf.Lerp(a.y, b.y, pct);
-            return sy >= Top[n] - 0.001f;
+            clipY = Top[n];
+            return true;
+        }
+
+        public bool Place(float z, float lateral, out float sx, out float sy, out float scale, out int slot)
+        {
+            bool ok = Place(z, lateral, out sx, out sy, out scale, out slot, out float clip);
+            return ok && sy >= clip - 0.001f;
         }
 
         public float Unit => K;    // screen units per (scale * world unit)

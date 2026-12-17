@@ -60,6 +60,15 @@ namespace DuskDrift
             Rpm01 += (goal - Rpm01) * (1f - Mathf.Exp(-dt * 11f));
         }
 
+        /// <summary>Revving in neutral on the grid.</summary>
+        public void Rev(float throttle, float dt)
+        {
+            Gear = 0;
+            float goal = 0.12f + 0.78f * throttle;
+            if (goal > 0.86f) { limiter += dt * 38f; goal += Mathf.Sin(limiter) * 0.03f; }
+            Rpm01 += (goal - Rpm01) * (1f - Mathf.Exp(-dt * (throttle > 0.05f ? 7f : 4f)));
+        }
+
         public void Reset()
         {
             Rpm01 = 0.12f;

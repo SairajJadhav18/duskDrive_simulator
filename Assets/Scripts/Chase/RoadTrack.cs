@@ -20,6 +20,13 @@ namespace DuskDrift
     {
         public const float SegLen = 200f;
         public const float HalfWidth = 1000f;
+        public const int Lanes = 5;
+        /// <summary>Width of one lane in road half-widths.</summary>
+        public const float LaneWidth = 2f / Lanes;
+
+        /// <summary>Centre of a lane (0 = leftmost) in road half-widths.</summary>
+        public static float LaneX(int lane) => -1f + LaneWidth * (lane + 0.5f);
+        public static int LaneOf(float x) => Mathf.Clamp(Mathf.FloorToInt((x + 1f) / LaneWidth), 0, Lanes - 1);
 
         public int Count { get; private set; }
         public float Length => Count * SegLen;
@@ -42,6 +49,16 @@ namespace DuskDrift
         }
 
         public float CurveAt(float z) => Curve[Mathf.Min(Count - 1, (int)(WrapZ(z) / SegLen))];
+        public int SegmentAt(float z) => Mathf.Min(Count - 1, (int)(WrapZ(z) / SegLen));
+
+        /// <summary>Largest |curve| in the stretch from z to z + distance.</summary>
+        public float MaxCurveAhead(float z, float distance)
+        {
+            int a = SegmentAt(z), n = Mathf.Max(1, (int)(distance / SegLen));
+            float m = 0f;
+            for (int i = 0; i <= n; i++) m = Mathf.Max(m, Mathf.Abs(Curve[(a + i) % Count]));
+            return m;
+        }
 
         /// <summary>Signed distance from a to b going forward round the loop, in (-Length/2, Length/2].</summary>
         public float DeltaZ(float a, float b)

@@ -43,7 +43,7 @@ namespace DuskDrift
         /// <summary>The view from behind, bottom-centre pivot. Canvas is size x size.</summary>
         public PixelCanvas RearView(int size)
         {
-            var cv = new PixelCanvas(size);
+            var cv = new PixelCanvas(size) { Wrap = false };
             int ox = (size - W) / 2;
             for (int x = 0; x < W; x++)
                 for (int z = 0; z < H; z++)
@@ -66,7 +66,7 @@ namespace DuskDrift
         /// <summary>One horizontal slice, seen from above, centred on the canvas.</summary>
         public PixelCanvas Slice(int z, int size)
         {
-            var cv = new PixelCanvas(size);
+            var cv = new PixelCanvas(size) { Wrap = false };
             int ox = (size - W) / 2, oy = (size - L) / 2;
             for (int x = 0; x < W; x++)
                 for (int y = 0; y < L; y++)
@@ -173,6 +173,50 @@ namespace DuskDrift
             c.Sym(6, 8, 0, 0, 9, 12, Tail);                       // tail lights
             c.Box(11, 16, 0, 0, 6, 7, Glass);                     // plate recess
             c.Box(7, 20, 57, 59, 6, 9, accent);                   // front grille band
+            return c;
+        }
+
+        // ---------------- road traffic (obstacles, not playable) ----------------
+
+        /// <summary>A slow box truck: tall cargo box with roller door, mud flaps and hazard stripes.</summary>
+        public static VoxelCar BoxTruck(Color box, Color cab)
+        {
+            var c = new VoxelCar(30, 70, 34);
+            c.Box(5, 24, 0, 69, 4, 6, Dark);                      // chassis
+            c.Sym(1, 5, 4, 15, 0, 9, Tire); c.Sym(1, 5, 18, 29, 0, 9, Tire); c.Sym(1, 5, 56, 66, 0, 9, Tire);
+            c.Sym(1, 5, 4, 15, 9, 9, TireHi);
+            c.Box(1, 28, 0, 46, 8, 33, box);                       // cargo box
+            c.Box(2, 27, 0, 0, 9, 32, Color.Lerp(box, Color.black, 0.12f));   // roller door
+            for (int z = 11; z <= 31; z += 3) c.Box(2, 27, 0, 0, z, z, Color.Lerp(box, Color.black, 0.28f));
+            c.Box(13, 16, 0, 0, 9, 12, Metal);                     // door handle
+            c.Box(1, 28, 0, 0, 33, 33, Color.Lerp(box, Color.white, 0.3f));   // roof rim
+            for (int x = 1; x <= 28; x++) c.Box(x, x, 0, 1, 5, 7, ((x / 3) % 2 == 0) ? new Color(1f, 0.75f, 0.1f) : Dark);   // hazard bumper
+            c.Sym(2, 5, 0, 0, 8, 10, Tail);                        // tail lights
+            c.Sym(5, 7, 1, 2, 0, 4, Dark);                         // mud flaps
+            c.Box(4, 25, 48, 69, 6, 22, cab);                      // cab
+            c.Box(6, 23, 60, 66, 17, 21, Glass);
+            c.Box(5, 24, 47, 47, 6, 20, Dark);
+            return c;
+        }
+
+        /// <summary>A rounded family minivan with a big rear window and roof rails.</summary>
+        public static VoxelCar Minivan(Color body)
+        {
+            var c = new VoxelCar(26, 50, 22);
+            c.Box(4, 21, 0, 49, 2, 4, Dark);
+            c.Sym(1, 4, 5, 13, 0, 7, Tire); c.Sym(1, 4, 36, 44, 0, 7, Tire);
+            c.Sym(1, 4, 5, 13, 7, 7, TireHi);
+            c.Box(2, 23, 0, 47, 4, 12, body);                      // lower body
+            c.Box(3, 22, 1, 40, 13, 19, body);                     // cabin
+            c.Box(4, 21, 2, 38, 20, 20, body);                     // roof
+            c.Box(5, 20, 1, 1, 13, 18, Glass);                     // big rear window
+            c.Sym(3, 3, 4, 36, 14, 18, Glass);                     // side windows
+            c.Box(6, 19, 2, 36, 21, 21, Metal);                    // roof rails
+            c.Box(2, 23, 0, 0, 4, 5, Dark);                        // rear bumper
+            c.Sym(2, 4, 0, 0, 8, 12, Tail);                        // tall tail lights
+            c.Box(10, 15, 0, 0, 6, 7, Color.white);                // plate
+            c.Box(3, 22, 41, 49, 4, 10, body);                     // hood
+            c.Box(4, 21, 41, 43, 11, 17, Glass);                   // windshield
             return c;
         }
     }

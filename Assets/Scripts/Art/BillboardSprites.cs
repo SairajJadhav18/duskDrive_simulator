@@ -21,7 +21,7 @@ namespace DuskDrift
 
         public static PixelCanvas Palm(Color leaf, float lean, System.Random r)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             Color bark = new Color(0.52f, 0.34f, 0.20f), barkDk = Dk(bark, 0.28f);
             float topX = 32f + lean, topY = 38f;
             for (float t = 0f; t <= 1f; t += 0.015f)
@@ -53,7 +53,7 @@ namespace DuskDrift
 
         public static PixelCanvas Umbrella(Color c1, Color c2)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             cv.Rect(31, 0, 32, 34, new Color(0.45f, 0.30f, 0.20f));
             cv.Ellipse(32, 1.5f, 10, 2.4f, 0, A(Color.black, 0.22f));
             for (int x = 6; x <= 58; x++)
@@ -74,7 +74,7 @@ namespace DuskDrift
 
         public static PixelCanvas Boulder(Color rock, System.Random r)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             Color dark = Dk(rock, 0.35f), light = Lt(rock, 0.3f);
             cv.Ellipse(32, 1.5f, 24, 3f, 0, A(Color.black, 0.25f));
             var parts = new[] { new Vector3(26, 11, 12), new Vector3(38, 10, 10), new Vector3(32, 15, 11) };
@@ -87,7 +87,7 @@ namespace DuskDrift
 
         public static PixelCanvas Shrub(Color leaf, System.Random r)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             Color dark = Dk(leaf, 0.35f), light = Lt(leaf, 0.2f);
             cv.Ellipse(32, 1.5f, 18, 2.4f, 0, A(Color.black, 0.22f));
             for (int i = 0; i < 9; i++) cv.Disc(32f + R(r, -14, 14), 7f + R(r, 0, 9), R(r, 5, 8), dark);
@@ -100,7 +100,7 @@ namespace DuskDrift
 
         public static PixelCanvas Cactus(Color green, Color flower, bool twoArms)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             Color dark = Dk(green, 0.35f), light = Lt(green, 0.22f);
             cv.Ellipse(32, 1.5f, 14, 2.4f, 0, A(Color.black, 0.22f));
             void Limb(int x0, int x1, int y0, int y1)
@@ -126,7 +126,7 @@ namespace DuskDrift
 
         public static PixelCanvas MesaPillar(Color top, Color mid, Color low, System.Random r)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             cv.Ellipse(32, 1.5f, 24, 3f, 0, A(Color.black, 0.22f));
             for (int y = 0; y < 62; y++)
             {
@@ -153,7 +153,7 @@ namespace DuskDrift
 
         public static PixelCanvas StoneLantern(Color glow, Color stone)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             Color dk = Dk(stone, 0.35f), lt = Lt(stone, 0.18f);
             cv.Disc(32f, 29f, 17f, A(glow, 0.18f));
             cv.Disc(32f, 29f, 11f, A(glow, 0.22f));
@@ -176,7 +176,7 @@ namespace DuskDrift
 
         public static PixelCanvas ShojiScreen(Color paper, Color wood, Color glow)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             Color dk = Dk(wood, 0.3f);
             cv.Ellipse(32, 1.5f, 28, 2.4f, 0, A(Color.black, 0.3f));
             cv.Rect(4, 0, 8, 46, wood); cv.Rect(56, 0, 60, 46, wood);
@@ -193,7 +193,7 @@ namespace DuskDrift
 
         public static PixelCanvas LanternPole(Color glow, Color wood)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             Color dk = Dk(wood, 0.3f);
             cv.Ellipse(32, 1.5f, 10, 2f, 0, A(Color.black, 0.3f));
             cv.Rect(30, 0, 33, 56, wood); cv.Rect(30, 0, 30, 56, dk);
@@ -211,7 +211,7 @@ namespace DuskDrift
 
         public static PixelCanvas Torii(Color lacquer, Color dark)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             Color lt = Lt(lacquer, 0.15f);
             cv.Ellipse(32, 1.5f, 28, 2.6f, 0, A(Color.black, 0.3f));
             cv.Rect(10, 0, 15, 46, lacquer); cv.Rect(49, 0, 54, 46, lacquer);
@@ -232,7 +232,7 @@ namespace DuskDrift
         /// <summary>Warning sign for a bend. dir = -1 for a left bend, +1 for a right bend.</summary>
         public static PixelCanvas ArrowSign(int dir, Color board, Color ink)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             cv.Ellipse(32, 1.5f, 8, 2f, 0, A(Color.black, 0.3f));
             cv.Rect(30, 0, 33, 22, new Color(0.35f, 0.36f, 0.42f));
             cv.Rect(8, 22, 55, 55, ink);
@@ -252,7 +252,7 @@ namespace DuskDrift
 
         public static PixelCanvas StartArch(Color post, Color banner, Color ink)
         {
-            var cv = new PixelCanvas(Size);
+            var cv = new PixelCanvas(Size) { Wrap = false };
             cv.Rect(4, 0, 8, 48, post); cv.Rect(55, 0, 59, 48, post);
             cv.Rect(4, 0, 4, 48, Dk(post, 0.3f)); cv.Rect(55, 0, 55, 48, Dk(post, 0.3f));
             cv.Rect(2, 40, 61, 61, ink);

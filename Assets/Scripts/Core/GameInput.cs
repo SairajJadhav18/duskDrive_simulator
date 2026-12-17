@@ -8,7 +8,7 @@ namespace DuskDrift
     /// <summary>
     /// Reads keyboard and gamepad directly. Works with the new Input System package (Unity 6 default)
     /// and falls back to the old Input Manager if that is what the project uses.
-    /// Keyboard: WASD / arrows drive, Space drift, Left Shift boost, R restart, Esc pause.
+    /// Keyboard: WASD / arrows drive, Space drift, Left Shift boost, Q shield, E power-up, R restart, Esc pause, G garage.
     /// Gamepad: triggers gas/brake, left stick steer, B or RB drift, A boost, Select restart, Start pause.
     /// </summary>
     public static class GameInput
@@ -185,6 +185,75 @@ namespace DuskDrift
             return 0;
 #else
             return Input.GetKeyDown(KeyCode.Tab) ? 1 : 0;
+#endif
+        }
+
+        // ---------- Menus (garage) ----------
+
+#if ENABLE_INPUT_SYSTEM
+        static bool KeyDown(Key k) => Keyboard.current != null && Keyboard.current[k].wasPressedThisFrame;
+#endif
+
+        /// <summary>-1 for left (A, left arrow, d-pad left), +1 for right, 0 for nothing. Edge-triggered.</summary>
+        public static int MenuHorizontal()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var g = Gamepad.current;
+            if (KeyDown(Key.A) || KeyDown(Key.LeftArrow) || (g != null && g.dpad.left.wasPressedThisFrame)) return -1;
+            if (KeyDown(Key.D) || KeyDown(Key.RightArrow) || (g != null && g.dpad.right.wasPressedThisFrame)) return 1;
+            return 0;
+#else
+            if (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow)) return -1;
+            if (Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.RightArrow)) return 1;
+            return 0;
+#endif
+        }
+
+        /// <summary>-1 for up (W, up arrow), +1 for down (S, down arrow). Edge-triggered.</summary>
+        public static int MenuVertical()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var g = Gamepad.current;
+            if (KeyDown(Key.W) || KeyDown(Key.UpArrow) || (g != null && g.dpad.up.wasPressedThisFrame)) return -1;
+            if (KeyDown(Key.S) || KeyDown(Key.DownArrow) || (g != null && g.dpad.down.wasPressedThisFrame)) return 1;
+            return 0;
+#else
+            if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow)) return -1;
+            if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow)) return 1;
+            return 0;
+#endif
+        }
+
+        /// <summary>Enter, keypad Enter or Space; A / cross on a gamepad.</summary>
+        public static bool ConfirmPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var g = Gamepad.current;
+            return KeyDown(Key.Enter) || KeyDown(Key.NumpadEnter) || KeyDown(Key.Space) || (g != null && g.buttonSouth.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space);
+#endif
+        }
+
+        /// <summary>Escape or Backspace; B / circle on a gamepad.</summary>
+        public static bool BackPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var g = Gamepad.current;
+            return KeyDown(Key.Escape) || KeyDown(Key.Backspace) || (g != null && g.buttonEast.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Backspace);
+#endif
+        }
+
+        /// <summary>G opens the garage from a race; Y / triangle on a gamepad.</summary>
+        public static bool GaragePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var g = Gamepad.current;
+            return KeyDown(Key.G) || (g != null && g.buttonNorth.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.G);
 #endif
         }
     }

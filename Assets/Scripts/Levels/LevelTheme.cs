@@ -110,8 +110,8 @@ namespace DuskDrift
             },
             rules = new[]
             {
-                Rule(5, 3f, 1.8f, 4.5, 0.9f, 1.4f), Rule(6, 3f, 1.8f, 4.5, 0.9f, 1.4f),
-                Rule(7, 1.2f, 1.7f, 3.2), Rule(8, 1.2f, 1.7f, 3.2), Rule(9, 0.8f, 1.7f, 6f), Rule(10, 1.2f, 1.6f, 6f)
+                Rule(5, 3f, 1.8f, 4.5f, 0.9f, 1.4f), Rule(6, 3f, 1.8f, 4.5f, 0.9f, 1.4f),
+                Rule(7, 1.2f, 1.7f, 3.2f), Rule(8, 1.2f, 1.7f, 3.2f), Rule(9, 0.8f, 1.7f, 6f), Rule(10, 1.2f, 1.6f, 6f)
             },
             signStart = 1
         };
@@ -224,13 +224,15 @@ namespace DuskDrift
 
     public static class LevelKit
     {
-        // Index map shared by all levels: 0 start arch, 1 sign (left bend), 2 sign (right bend), 3-4 unused, 5.. scenery
-        public const int Arch = 0, SignLeft = 1, SignRight = 2;
+        // Index map shared by all levels: 0 start arch, 1 sign (left bend), 2 sign (right bend),
+        // 3 road-works sign, 4 and 11 lane-closed signs, 5-10 scenery
+        public const int Arch = 0, SignLeft = 1, SignRight = 2, RoadWorksSign = 3, MergeLeft = 4, MergeRight = 11;
+        public const int KitSize = 12;
 
         public static Billboard[] Build(LevelTheme t, int seed)
         {
             var rng = new System.Random(seed);
-            var kit = new Billboard[11];
+            var kit = new Billboard[KitSize];
             Billboard B(PixelCanvas c, float world) => new Billboard { sprite = BillboardSprites.ToSprite(c), canvas = c, world = world };
             Color H(string s) => ThemePalette.Hex(s);
 
@@ -270,6 +272,9 @@ namespace DuskDrift
                     kit[10] = B(BillboardSprites.Shrub(H("#3DAA6A"), rng), 700f);
                     break;
             }
+            kit[RoadWorksSign] = B(PickupSprites.RoadWorksSign(), 900f);
+            kit[MergeLeft] = B(PickupSprites.MergeSign(-1), 900f);
+            kit[MergeRight] = B(PickupSprites.MergeSign(1), 900f);
             return kit;
         }
 

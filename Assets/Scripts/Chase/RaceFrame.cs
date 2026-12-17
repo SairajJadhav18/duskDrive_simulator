@@ -1,0 +1,372 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace DuskDrift
+{
+    /// <summary>A rival's name above its car, in screen units (for the HUD).</summary>
+    public struct NameTag
+    {
+        public Racer racer;
+        public float x, y, alpha;
+    }
+
+    /// <summary>
+    /// Builds one frame of the chase view as a single list of quads: the road, then barriers, scenery,
+    /// hazards, pickups, traffic, racers and effects painted far to near. Pure C#, so the same code feeds
+    /// the Unity mesh and the offline preview tool.
+    /// </summary>
+    public class RaceFrame
+    {
+        public readonly QuadBuffer Q = new QuadBuffer();
+        public readonly RoadView View;
+        public readonly RaceWorld World;
+        public readonly SpriteAtlas Atlas = new SpriteAtlas(1024);
+        public readonly List<NameTag> Tags = new List<NameTag>();
+        public float[] LayerOffset;
+        public float CameraX;
+        public float ShakeX, ShakeY;
+        public float BaseCameraDepth = 0.86f;
+
+        readonly Billboard[] kit;
+        readonly int[] kitIds;
+        readonly Dictionary<Racer, int> carIds = new Dictionary<Racer, int>();
+        readonly Dictionary<Racer, float> carRatio = new Dictionary<Racer, float>();
+        int[] vanIds, truckIds;
+        int coinId, boxId, orbId, oilId, potholeId, coneId, barrierL, barrierR, smokeId, sparkId, flameId, bubbleId;
+        const float VanRatio = 32f / 26f, TruckRatio = 40f / 30f;
+
+        struct Spr
+        {
+            public float dist;
+            public Vector4 uv;
+            public Color col;
+            public float x0, y0, x1, y1, x2, y2, x3, y3;   // corners (bl, br, tr, tl)
+        }
+
+        readonly List<Spr>[] buckets;
+        float lastDistance;
+        float time;
+        float boostVis;
+        readonly System.Random fx = new System.Random(3);
+
+        public RaceFrame(RaceWorld world, Billboard[] kit, RoadView view)
+        {
+            World = world;
+            View = view;
+            this.kit = kit;
+            buckets = new List<Spr>[view.DrawDistance];
+            for (int i = 0; i < buckets.Length; i++) buckets[i] = new List<Spr>(8);
+            LayerOffset = new float[world.Theme.layers.Length];
+
+            kitIds = new int[kit.Length];
+            for (int i = 0; i < kit.Length; i++) kitIds[i] = kit[i] != null ? Atlas.Add(kit[i].canvas) : -1;
+
+            foreach (var r in world.Racers)
+            {
+                var model = CarModels.Build(r.Spec.model, r.Color, r.Spec.accentColor);
+                carIds[r] = Atlas.Add(model.RearView(32));
+                carRatio[r] = 32f / model.W;
+            }
+            Color[] vanCols = { ThemePalette.Hex("#E8E4DA"), ThemePalette.Hex("#6C8EBF"), ThemePalette.Hex("#C9A66B"), ThemePalette.Hex("#8E9AAF") };
+            Color[] boxCols = { ThemePalette.Hex("#F2F0EA"), ThemePalette.Hex("#F4A259"), ThemePalette.Hex("#5B8E7D"), ThemePalette.Hex("#BC4B51") };
+            vanIds = new int[4]; truckIds = new int[4];
+            for (int i = 0; i < 4; i++)
+            {
+                vanIds[i] = Atlas.Add(CarModels.Minivan(vanCols[i]).RearView(32));
+                truckIds[i] = Atlas.Add(CarModels.BoxTruck(boxCols[i], vanCols[(i + 1) % 4]).RearView(40));
+            }
+            var rng = new System.Random(11);
+            coinId = Atlas.Add(PickupSprites.Coin());
+            boxId = Atlas.Add(PickupSprites.ItemBox());
+            orbId = Atlas.Add(PickupSprites.ShieldOrb());
+            oilId = Atlas.Add(PickupSprites.Oil(rng));
+            potholeId = Atlas.Add(PickupSprites.Pothole(world.Theme.road.roadDark, rng));
+            coneId = Atlas.Add(PickupSprites.Cone());
+            barrierL = Atlas.Add(PickupSprites.Barrier(-1));
+            barrierR = Atlas.Add(PickupSprites.Barrier(1));
+            smokeId = Atlas.Add(PickupSprites.Smoke());
+            sparkId = Atlas.Add(PickupSprites.Spark());
+            flameId = Atlas.Add(PickupSprites.Flame());
+            bubbleId = Atlas.Add(PickupSprites.ShieldBubble());
+            Atlas.Build();
+            Q.WhiteUV = Atlas.WhiteUV;
+            if (world.Player != null) { lastDistance = world.Player.Distance; CameraX = world.Player.X; }
+        }
+
+        // ---------------- building ----------------
+
+        public void Build(float viewW, float dt)
+        {
+            var w = World;
+            var p = w.Player;
+            var v = View;
+            var style = w.Theme.road;
+            time += dt;
+            v.ViewW = viewW;
+
+            // Camera: trails the player sideways a touch, widens the lens while boosting
+            CameraX += (p.X - CameraX) * (1f - Mathf.Exp(-dt * 9f));
+            boostVis = Mathf.MoveTowards(boostVis, p.IsBoosting ? 1f : 0f, dt * 2.5f);
+            v.CameraDepth = BaseCameraDepth - 0.07f * boostVis;
+            float bump = p.BumpTime > 0f ? Mathf.Sin(p.BumpTime * 40f) * 60f * p.BumpTime : 0f;
+            v.Update(p.Z - p.Length * 0.5f - v.PlayerDistance, CameraX, bump);
+
+            float shake = w.Shake;
+            ShakeX = shake > 0f ? ((float)fx.NextDouble() - 0.5f) * 0.25f * shake : 0f;
+            ShakeY = shake > 0f ? ((float)fx.NextDouble() - 0.5f) * 0.25f * shake : 0f;
+
+            // Horizon layers slide sideways through bends
+            float moved = p.Distance - lastDistance;
+            lastDistance = p.Distance;
+            float curve = w.Track.CurveAt(p.Z);
+            for (int i = 0; i < LayerOffset.Length; i++)
+                LayerOffset[i] = Mathf.Repeat(LayerOffset[i] + w.Theme.layers[i].speed * curve * moved / RoadTrack.SegLen * 0.25f, 1f);
+
+            Q.Clear();
+            v.BuildGround(Q, style);
+            foreach (var b in buckets) b.Clear();
+            Tags.Clear();
+
+            Scenery();
+            Hazards();
+            Pickups();
+            Traffic();
+            Racers();
+            Particles();
+
+            for (int n = v.DrawDistance - 1; n >= 0; n--)
+            {
+                v.BuildBarrier(Q, style, n);
+                var list = buckets[n];
+                if (list.Count == 0) continue;
+                if (list.Count > 1) list.Sort((a, b) => b.dist.CompareTo(a.dist));
+                foreach (var s in list) Q.Tex(s.x0, s.y0, s.x1, s.y1, s.x2, s.y2, s.x3, s.y3, s.uv, s.col);
+            }
+        }
+
+        float Dist(float z)
+        {
+            float d = World.Track.DeltaZ(View.CameraZ, z);
+            return d < 0f ? d + World.Track.Length : d;
+        }
+
+        Color FogTint(int slot, float alpha = 1f)
+        {
+            float f = View.FogAmount(slot, World.Theme.road);
+            Color c = Color.Lerp(Color.white, World.Theme.road.fog, f * 0.85f);
+            c.a = alpha * (1f - 0.5f * f * f);
+            return c;
+        }
+
+        /// <summary>A standing sprite with its bottom centre at (z, x), raised by height world units.</summary>
+        bool Stand(int id, float z, float x, float worldWidth, float height, Color tint, float skew = 0f, bool flipX = false, float squashY = 1f, float rot = 0f)
+        {
+            if (id < 0) return false;
+            if (!View.Place(z, x, out float sx, out float sy, out float sc, out int slot, out float clip)) return false;
+            float k = View.Unit;
+            float wdt = worldWidth * sc * k;
+            if (wdt < 0.01f || wdt > 40f) return false;
+            float h = wdt * squashY;
+            sy += height * sc * k;
+            if (sy + h <= clip) return false;
+            var uv = Atlas.UV(id);
+            if (flipX) { float t = uv.x; uv.x = uv.z; uv.z = t; }
+            float y0 = sy;
+            if (rot == 0f && sy < clip && height <= 0f)
+            {
+                uv.y += (clip - sy) / h * (uv.w - uv.y);
+                y0 = clip;
+            }
+            Color c = tint * FogTint(slot);
+            float l = sx - wdt / 2f, r = sx + wdt / 2f, top = sy + h, sk = skew * wdt;
+            var s = new Spr { dist = Dist(z), uv = uv, col = c };
+            if (rot != 0f)
+            {
+                float cx = sx, cy = sy + h / 2f, cs = Mathf.Cos(rot), sn = Mathf.Sin(rot), hw = wdt / 2f, hh = h / 2f;
+                s.x0 = cx + (-hw) * cs - (-hh) * sn; s.y0 = cy + (-hw) * sn + (-hh) * cs;
+                s.x1 = cx + hw * cs - (-hh) * sn; s.y1 = cy + hw * sn + (-hh) * cs;
+                s.x2 = cx + hw * cs - hh * sn; s.y2 = cy + hw * sn + hh * cs;
+                s.x3 = cx + (-hw) * cs - hh * sn; s.y3 = cy + (-hw) * sn + hh * cs;
+            }
+            else
+            {
+                s.x0 = l; s.y0 = y0; s.x1 = r; s.y1 = y0; s.x2 = r + sk; s.y2 = top; s.x3 = l + sk; s.y3 = top;
+            }
+            buckets[slot].Add(s);
+            lastX = sx; lastY = top; lastW = wdt;
+            return true;
+        }
+
+        float lastX, lastY, lastW;
+
+        /// <summary>A decal lying flat on the road (oil, potholes): its near and far edges are projected separately.</summary>
+        void Flat(int id, float z, float x, float worldWidth, float worldLength, Color tint)
+        {
+            if (!View.Place(z - worldLength / 2f, x, out float nx, out float ny, out float ns, out int slot, out float clip)) return;
+            if (!View.Place(z + worldLength / 2f, x, out float fx2, out float fy, out float fs, out _, out _)) return;
+            if (fy <= clip || fy <= ny) return;
+            float k = View.Unit;
+            float nw = worldWidth * ns * k / 2f, fw = worldWidth * fs * k / 2f;
+            var uv = Atlas.UV(id);
+            if (ny < clip)
+            {
+                float u = (clip - ny) / (fy - ny);
+                nx = Mathf.Lerp(nx, fx2, u); nw = Mathf.Lerp(nw, fw, u); ny = clip;
+                uv.y += u * (uv.w - uv.y);
+            }
+            buckets[slot].Add(new Spr
+            {
+                dist = Dist(z) + worldLength, uv = uv, col = tint * FogTint(slot),
+                x0 = nx - nw, y0 = ny, x1 = nx + nw, y1 = ny, x2 = fx2 + fw, y2 = fy, x3 = fx2 - fw, y3 = fy
+            });
+        }
+
+        // ---------------- layers of things ----------------
+
+        void Scenery()
+        {
+            var v = View;
+            var t = World.Track;
+            for (int n = 1; n < v.DrawDistance - 1; n++)
+            {
+                var list = t.Scenery[v.SegIndex[n]];
+                if (list == null) continue;
+                float z = v.SegIndex[n] * RoadTrack.SegLen + RoadTrack.SegLen * 0.5f;
+                foreach (var it in list)
+                {
+                    var b = kit[it.sprite];
+                    if (b == null) continue;
+                    Stand(kitIds[it.sprite], z, it.offset, b.world * it.scale, 0f, Color.white);
+                }
+            }
+        }
+
+        void Hazards()
+        {
+            foreach (var h in World.Hazards)
+            {
+                if (Dist(h.Z) > View.DrawDistance * RoadTrack.SegLen) continue;
+                switch (h.Kind)
+                {
+                    case HazardKind.Pothole: Flat(potholeId, h.Z, h.X, 300f, 260f, Color.white); break;
+                    case HazardKind.Oil:
+                        Color oc = Color.white; if (h.Life >= 0f && h.Life < 2f) oc.a = h.Life / 2f;
+                        Flat(oilId, h.Z, h.X, 380f, 340f, oc); break;
+                    case HazardKind.Cone:
+                    case HazardKind.Barrier:
+                        bool cone = h.Kind == HazardKind.Cone;
+                        int id = cone ? coneId : (h.Dir >= 0 ? barrierR : barrierL);
+                        float size = cone ? 150f : 400f;
+                        if (!h.Down) Stand(id, h.Z, h.X, size, 0f, Color.white);
+                        else
+                        {
+                            bool flying = h.FlyH > 0f;
+                            float rot = flying ? h.DownTime * 12f * Mathf.Sign(h.FlyVX) : Mathf.Sign(h.FlyVX) * 1.5708f;
+                            if (h.DownTime > 11f) break;   // about to pop back up
+                            Stand(id, h.Z, h.X + h.FlyX, size, h.FlyH + (flying ? 0f : size * 0.1f), Color.white, 0f, false, 1f, rot);
+                        }
+                        break;
+                }
+            }
+        }
+
+        void Pickups()
+        {
+            float range = View.DrawDistance * RoadTrack.SegLen;
+            foreach (var pk in World.Pickups)
+            {
+                if (!pk.Active || Dist(pk.Z) > range) continue;
+                float bob = Mathf.Sin(time * 4f + pk.Z * 0.01f) * 25f;
+                switch (pk.Kind)
+                {
+                    case PickupKind.Coin:
+                        float spin = Mathf.Abs(Mathf.Cos(time * 5f + pk.Z * 0.003f));
+                        if (View.Place(pk.Z, pk.X, out float sx, out float sy, out float sc, out int slot, out float clip))
+                        {
+                            float wdt = 150f * sc * View.Unit, h = wdt;
+                            sy += (60f + bob) * sc * View.Unit;
+                            if (sy + h <= clip) break;
+                            float half = wdt / 2f * Mathf.Max(0.15f, spin);
+                            buckets[slot].Add(new Spr
+                            {
+                                dist = Dist(pk.Z), uv = Atlas.UV(coinId), col = FogTint(slot),
+                                x0 = sx - half, y0 = sy, x1 = sx + half, y1 = sy, x2 = sx + half, y2 = sy + h, x3 = sx - half, y3 = sy + h
+                            });
+                        }
+                        break;
+                    case PickupKind.ItemBox: Stand(boxId, pk.Z, pk.X, 230f, 70f + bob, Color.white, 0f, false, 1f, Mathf.Sin(time * 2f) * 0.25f); break;
+                    case PickupKind.ShieldOrb: Stand(orbId, pk.Z, pk.X, 210f, 90f + bob, Color.white); break;
+                }
+            }
+        }
+
+        void Traffic()
+        {
+            float range = View.DrawDistance * RoadTrack.SegLen;
+            foreach (var c in World.Traffic)
+            {
+                if (Dist(c.Z) > range) continue;
+                bool truck = c.Kind == TrafficKind.BoxTruck;
+                float wdt = c.Width * RoadTrack.HalfWidth * (truck ? TruckRatio : VanRatio);
+                float wob = c.Spin > 0f ? Mathf.Sin(time * 30f) * 0.08f * c.Spin : 0f;
+                Stand(truck ? truckIds[c.Variant] : vanIds[c.Variant], c.Z - c.Length * 0.5f, c.X, wdt, 0f, Color.white, wob);
+            }
+        }
+
+        void Racers()
+        {
+            float range = View.DrawDistance * RoadTrack.SegLen;
+            foreach (var r in World.Racers)
+            {
+                float d = Dist(r.Z);
+                if (d > range) continue;
+                float wdt = r.Spec.Width * RoadTrack.HalfWidth * carRatio[r];
+                float bounce = r.BumpTime > 0f ? Mathf.Abs(Mathf.Sin(r.BumpTime * 25f)) * 90f * r.BumpTime : 0f;
+                float skew = -r.Lean * 0.06f;
+                bool flip = false;
+                if (r.SpinTime > 0f)
+                {
+                    float a = r.SpinAngle * Mathf.Deg2Rad;
+                    skew = Mathf.Sin(a) * 0.25f;
+                    flip = Mathf.Cos(a) < 0f;
+                }
+                Color tint = r.HitFlash > 0f ? new Color(1f, 0.75f, 0.75f) : Color.white;
+                float z = r.Z - r.Length * 0.5f;
+                if (!Stand(carIds[r], z, r.X, wdt, bounce, tint, skew, flip)) continue;
+                float carTop = lastY, carX = lastX, carW = lastW;
+
+                if (r.IsBoosting)
+                    for (int s = -1; s <= 1; s += 2)
+                    {
+                        float flick = 0.85f + 0.3f * (float)fx.NextDouble();
+                        Stand(flameId, z - 20f, r.X + s * r.Spec.Width * 0.22f, 120f * flick, 40f + bounce, new Color(1f, 1f, 1f, 0.95f));
+                    }
+                if (r.ShieldActive)
+                {
+                    float pulse = 0.75f + 0.25f * Mathf.Sin(time * 10f);
+                    float fade = r.ShieldTime < 1f ? (Mathf.Repeat(time * 8f, 1f) < 0.5f ? 0.3f : 1f) : 1f;
+                    Stand(bubbleId, z - 30f, r.X, wdt * 1.35f, -20f, new Color(1f, 1f, 1f, pulse * fade));
+                }
+                if (!r.IsPlayer && d < 80 * RoadTrack.SegLen)
+                    Tags.Add(new NameTag { racer = r, x = carX, y = carTop + carW * 0.15f, alpha = Mathf.Clamp01(1.4f - d / (60f * RoadTrack.SegLen)) });
+            }
+        }
+
+        void Particles()
+        {
+            float range = 120f * RoadTrack.SegLen;
+            Color dust = World.Theme.road.grassDark;
+            foreach (var p in World.Particles)
+            {
+                if (Dist(p.Z) > range) continue;
+                float life = p.Life / p.MaxLife;
+                switch (p.Kind)
+                {
+                    case ParticleKind.Smoke: Stand(smokeId, p.Z, p.X, p.Size, p.H, new Color(0.92f, 0.92f, 0.95f, 0.6f * life)); break;
+                    case ParticleKind.Dust: Stand(smokeId, p.Z, p.X, p.Size, p.H, new Color(dust.r, dust.g, dust.b, 0.7f * life)); break;
+                    case ParticleKind.Spark: Stand(sparkId, p.Z, p.X, p.Size, p.H, new Color(1f, 1f, 1f, life)); break;
+                }
+            }
+        }
+    }
+}

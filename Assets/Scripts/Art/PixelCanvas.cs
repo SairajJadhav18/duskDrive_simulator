@@ -10,6 +10,8 @@ namespace DuskDrift
     {
         public readonly int Size;
         public readonly Color[] Px;
+        /// <summary>True: drawing off one edge reappears on the other (for tiling textures). False: it is clipped (for sprites).</summary>
+        public bool Wrap = true;
 
         public PixelCanvas(int size)
         {
@@ -33,6 +35,7 @@ namespace DuskDrift
         public void Plot(int x, int y, Color c)
         {
             int s = Size;
+            if (!Wrap && (x < 0 || y < 0 || x >= s || y >= s)) return;
             x = ((x % s) + s) % s;
             y = ((y % s) + s) % s;
             int i = y * s + x;

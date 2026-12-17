@@ -1,5 +1,3 @@
-using UnityEngine;
-
 namespace DuskDrift
 {
     public struct CarInputState
@@ -13,8 +11,8 @@ namespace DuskDrift
     }
 
     /// <summary>Anything that can drive a car: the player, the AI, a replay ghost later on.</summary>
-    public abstract class CarInputSource : MonoBehaviour
+    public abstract class CarInputSource
     {
-        public abstract CarInputState Read();
+        public abstract CarInputState Read(Racer self, RaceWorld world);
     }
 }
