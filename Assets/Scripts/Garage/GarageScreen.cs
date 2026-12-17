@@ -232,13 +232,14 @@ namespace DuskDrift
             int f = Mathf.RoundToInt(Mathf.Repeat(angle, 360f) / 5f) % CarArtCatalog.GarageFrames;
             if (frames != null) carSr.sprite = frames[f];
             carRoot.localScale = new Vector3(scale, scale, 1f);
-            ApplyZoom();
         }
 
         /// <summary>
         /// Each time the vehicle changes the camera pushes in on the turntable while the car whips round and
         /// swaps, then eases back out: a quick zoom in, a slower zoom out.
         /// </summary>
+        void LateUpdate() => ApplyZoom();
+
         void ApplyZoom()
         {
             if (cam == null) return;
