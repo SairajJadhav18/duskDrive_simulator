@@ -46,3 +46,5 @@ Thumbs.db
 /[Aa]ssets/AddressableAssetsData/*/*.bin*
 /[Aa]ssets/StreamingAssets/aa*
 sysinfo.txt
+Tools/CarBaker/node_modules
+__pycache__/

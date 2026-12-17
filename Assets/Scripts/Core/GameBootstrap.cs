@@ -4,26 +4,58 @@ namespace DuskDrift
 {
     /// <summary>
     /// Drop this on an empty GameObject in an empty scene and press Play.
-    /// It builds the camera, track, cars, AI, race logic and HUD entirely from code.
-    /// If the scene already has a TrackBuilder, that one is used, so you can design your own circuit.
+    /// It opens the garage; picking a car and track builds the race entirely from code:
+    /// road, scenery, traffic, road works, rivals, renderer and HUD.
+    /// In a race: R restarts, 1 2 3 switch track, G goes back to the garage, Esc pauses.
     /// </summary>
     [DefaultExecutionOrder(-100)]
     public class GameBootstrap : MonoBehaviour
     {
-        public ThemePalette palette = new ThemePalette();
-        [Range(0, 7)] public int aiRacers = 4;
+        [Range(1, 7)] public int rivals = 5;
         [Range(1, 10)] public int laps = 3;
-        [Tooltip("Lowest and highest AI skill. 1 = drives at the car's full top speed.")]
-        public Vector2 aiSkillRange = new Vector2(0.84f, 0.97f);
-        public int decorSeed = 7;
-        public string playerName = "You";
+        [Tooltip("Lowest and highest rival skill. 1 = drives at the car's full top speed.")]
+        public Vector2 aiSkillRange = new Vector2(0.88f, 0.97f);
+        public int levelSeed = 7;
+        public string playerName = "YOU";
 
-        static readonly string[] AINames = { "Mochi", "Static", "Juniper", "Pixel", "Nova", "Biscuit", "Moth" };
+        static readonly string[] RivalNames = { "MOCHI", "STATIC", "JUNIPER", "PIXEL", "NOVA", "BISCUIT", "MOTH" };
+
+        Camera cam;
+        GarageScreen garage;
+        RaceWorld world;
+        RaceFrame frame;
+        RaceRenderer raceRenderer;
+        RaceHUD hud;
+        GameObject raceRoot;
+        CarModel car = CarModel.Racecar;
+        string carArt;
+        LevelId level = LevelId.Beach;
+        bool inGarage, paused;
+        int shownAt = -1;
+
+        /// <summary>
+        /// Keeps the pixel art crisp whatever the project's quality settings say: no MSAA, and if the project uses URP,
+        /// render at full resolution (a render scale below 1 upscales the whole frame and blurs it).
+        /// </summary>
+        static void SharpRendering()
+        {
+            QualitySettings.antiAliasing = 0;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
+            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            if (rp == null) return;
+            var scale = rp.GetType().GetProperty("renderScale");
+            if (scale != null && scale.CanWrite)
+            {
+                float now = (float)scale.GetValue(rp);
+                if (now < 0.999f) { scale.SetValue(rp, 1f); Debug.Log($"DuskDrift: URP render scale was {now:0.00}, set to 1 for sharp pixels."); }
+            }
+        }
 
         void Awake()
         {
-            // Camera
-            var cam = Camera.main;
+            SharpRendering();
+            Application.targetFrameRate = 60;
+            cam = Camera.main;
             if (cam == null)
             {
                 var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
@@ -31,104 +63,147 @@ namespace DuskDrift
             }
             cam.orthographic = true;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = palette.ground;
 
-            // Track
-            var builder = FindFirstObjectByType<TrackBuilder>();
-            if (builder == null) builder = new GameObject("Track").AddComponent<TrackBuilder>();
-            var track = builder.Build(palette, decorSeed);
-
-            // Race
-            var race = new GameObject("RaceManager").AddComponent<RaceManager>();
-            race.totalLaps = laps;
-
-            var carMaterial = new PhysicsMaterial2D("Car") { friction = 0.1f, bounciness = 0.25f };
-            int total = aiRacers + 1;
-            RacerProgress player = null;
-            for (int i = 0; i < total; i++)
-            {
-                bool isPlayer = i == total - 1;   // player starts at the back: more overtakes, more fun
-                string name = isPlayer ? playerName : AINames[i % AINames.Length];
-                Color col = isPlayer ? palette.cars[0] : palette.cars[1 + i % (palette.cars.Length - 1)];
-                float skill = aiRacers <= 1 ? aiSkillRange.y : Mathf.Lerp(aiSkillRange.y, aiSkillRange.x, i / (float)(aiRacers - 1));
-                var r = CreateCar(name, col, isPlayer, skill, i, track, carMaterial);
-                race.Register(r);
-                if (isPlayer) player = r;
-            }
-
-            // Camera follow
-            var follow = cam.GetComponent<CameraFollow>();
-            if (follow == null) follow = cam.gameObject.AddComponent<CameraFollow>();
-            follow.target = player.transform;
-            follow.targetBody = player.GetComponent<Rigidbody2D>();
-            follow.Snap();
-            player.car.Impact += speed => { if (speed > 3f) follow.Shake(Mathf.Clamp01(speed / 15f)); };
-
-            // HUD
-            var hud = new GameObject("HUD").AddComponent<RaceHUD>();
-            hud.race = race;
-            hud.track = track;
-            hud.palette = palette;
-
-            race.StartRace();
+            garage = new GameObject("Garage Screen").AddComponent<GarageScreen>();
+            garage.Init(cam);
+            garage.Selected = (c, a, l) => { car = c; carArt = a; level = l; BuildRace(); };
+            garage.Back = () => { if (world != null) ShowRace(); };
+            ShowGarage();
         }
 
-        RacerProgress CreateCar(string name, Color color, bool isPlayer, float skill, int slot, TrackPath track, PhysicsMaterial2D mat)
+        void ShowGarage()
         {
-            var go = new GameObject(name);
-            var sprite = SpriteFactory.Car(color, isPlayer ? Color.white : palette.curbB);
+            inGarage = true;
+            if (raceRoot != null) raceRoot.SetActive(false);
+            garage.Show(world != null, car, level);
+        }
 
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = sprite;
-            sr.sharedMaterial = SpriteFactory.UnlitMaterial;   // no 2D light needed
-            sr.sortingOrder = 10;
-
-            var shadow = new GameObject("Shadow").AddComponent<SpriteRenderer>();
-            shadow.sprite = sprite;
-            shadow.sharedMaterial = SpriteFactory.UnlitMaterial;
-            shadow.color = new Color(0f, 0f, 0f, 0.35f);
-            shadow.sortingOrder = 8;
-            shadow.transform.SetParent(go.transform, false);
-            shadow.transform.localPosition = new Vector3(0.12f, -0.12f, 0f);
-
-            var rb = go.AddComponent<Rigidbody2D>();
-            rb.gravityScale = 0f;
-            rb.mass = 1f;
-            rb.interpolation = RigidbodyInterpolation2D.Interpolate;
-            rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
-            rb.SetAngularDamping(6f);
-
-            var col = go.AddComponent<BoxCollider2D>();
-            col.size = new Vector2(0.85f, 1.55f);
-            col.sharedMaterial = mat;
-
-            var car = go.AddComponent<CarController>();
-            var progress = go.AddComponent<RacerProgress>();
-            progress.DisplayName = name;
-            progress.Color = color;
-            progress.IsPlayer = isPlayer;
-            progress.track = track;
-            progress.car = car;
-
-            var ai = go.AddComponent<AIDriver>();
-            ai.Setup(track, progress, car, skill);
-            progress.autopilot = ai;
-            if (isPlayer)
+        void ShowRace()
+        {
+            inGarage = false;
+            shownAt = Time.frameCount;      // ignore the key that closed the garage
+            garage.Hide();
+            if (raceRoot != null) raceRoot.SetActive(true);
+            if (raceRenderer != null && raceRenderer.Frame != null)
             {
-                ai.rubberBand = false;
-                progress.humanInput = go.AddComponent<PlayerCarInput>();
-                car.input = progress.humanInput;
+                cam.orthographicSize = raceRenderer.Frame.View.ViewH / 2f;
+                cam.backgroundColor = world.Theme.skyHorizon;
             }
-            else
+        }
+
+        void BuildRace()
+        {
+            if (raceRoot != null) Destroy(raceRoot);
+            paused = false;
+
+            var theme = LevelThemes.Get(level);
+            var kit = LevelKit.Build(theme, levelSeed);
+            var track = LevelKit.BuildTrack(theme, levelSeed);
+            world = new RaceWorld(track, theme, levelSeed + (int)level * 101) { TotalLaps = laps };
+
+            // Rivals line up ahead, the player starts at the back of the grid: more overtakes, more fun
+            var colors = theme.palette.cars;
+            for (int i = 0; i < rivals; i++)
             {
-                car.input = ai;
+                var model = (CarModel)(i % CarSpec.Count);
+                // Rivals drive the other models of their class, so nobody looks like the player
+                var pool = CarArtCatalog.ForClass(model);
+                string artId = pool[(i / CarSpec.Count + 1) % pool.Length];
+                if (artId == carArt) artId = pool[(i / CarSpec.Count + 2) % pool.Length];
+                float skill = rivals <= 1 ? aiSkillRange.y : Mathf.Lerp(aiSkillRange.y, aiSkillRange.x, i / (float)(rivals - 1));
+                var ai = new AIDriver(skill, levelSeed * 13 + i);
+                var r = new Racer
+                {
+                    Name = RivalNames[i % RivalNames.Length],
+                    Spec = CarSpec.Get(model),
+                    ArtId = artId,
+                    Color = colors[1 + i % (colors.Length - 1)],
+                    Input = ai, Autopilot = ai
+                };
+                world.AddRacer(r, i);
             }
+            var playerSpec = CarSpec.Get(car);
+            var player = new Racer
+            {
+                Name = playerName, IsPlayer = true, Spec = playerSpec, ArtId = carArt, Color = ThemePalette.Hex("#FFD166"),
+                Input = new PlayerDriver(),
+                Autopilot = new AIDriver(0.95f, 999) { RubberBand = false }
+            };
+            world.AddRacer(player, rivals);
+            player.Impact += strength => world.Shake = Mathf.Max(world.Shake, strength);
 
-            go.AddComponent<CarFX>().Init(car, palette);
+            raceRoot = new GameObject("Race");
+            var view = new RoadView(track);
+            frame = new RaceFrame(world, kit, view);
+            raceRenderer = raceRoot.AddComponent<RaceRenderer>();
+            raceRenderer.Init(frame, cam);
+            hud = raceRoot.AddComponent<RaceHUD>();
+            hud.world = world;
+            hud.frame = frame;
+            hud.bestLapRecord = PlayerPrefs.GetFloat(BestKey, -1f);
+            hud.bestRaceRecord = PlayerPrefs.GetFloat(BestRaceKey, -1f);
+            hud.OnRestart = Restart;
+            hud.OnContinue = NextTrack;
+            hud.OnGarage = () => { paused = false; ShowGarage(); };
+            hud.OnResume = () => paused = false;
+            raceSaved = false;
 
-            track.GridSlot(slot, out Vector2 pos, out float angle);
-            progress.SetSpawn(pos, angle);
-            return progress;
+            world.StartRace();
+            ShowRace();
+        }
+
+        string BestKey => $"DuskDrift.BestLap.{level}.{car}";
+        string BestRaceKey => $"DuskDrift.BestRace.{level}.{car}";
+        bool raceSaved;
+
+        void Restart()
+        {
+            paused = false;
+            world.Player.Input = new PlayerDriver();
+            hud.bestRaceRecord = PlayerPrefs.GetFloat(BestRaceKey, -1f);
+            raceSaved = false;
+            world.StartRace();
+        }
+
+        void NextTrack()
+        {
+            paused = false;
+            level = (LevelId)(((int)level + 1) % LevelThemes.Count);
+            BuildRace();
+        }
+
+        void Update()
+        {
+            if (inGarage || world == null) return;
+            if (Time.frameCount == shownAt) { world.Step(Time.deltaTime); return; }
+
+            if (GameInput.GaragePressed()) { paused = false; ShowGarage(); return; }
+            int hot = GameInput.LevelHotkey();
+            if (hot >= 0) { level = (LevelId)hot; BuildRace(); return; }
+            int cycle = GameInput.LevelCycle();
+            if (cycle != 0) { level = (LevelId)(((int)level + cycle + LevelThemes.Count) % LevelThemes.Count); BuildRace(); return; }
+            if (GameInput.RestartPressed()) Restart();
+            if (world.Player.Finished && GameInput.ConfirmPressed()) { NextTrack(); return; }
+            if (GameInput.PausePressed()) paused = !paused;
+
+            if (!paused) world.Step(Time.deltaTime);
+            raceRenderer.Paused = paused;
+            hud.paused = paused;
+
+            // Save the best lap and best race time per track and car
+            var p = world.Player;
+            if (p.Finished && !raceSaved)
+            {
+                raceSaved = true;
+                float prev = PlayerPrefs.GetFloat(BestRaceKey, -1f);
+                if (prev < 0f || p.FinishTime < prev) { PlayerPrefs.SetFloat(BestRaceKey, p.FinishTime); PlayerPrefs.Save(); }
+            }
+            if (p.BestLapTime > 0f && (hud.bestLapRecord < 0f || p.BestLapTime < hud.bestLapRecord - 0.001f))
+            {
+                hud.bestLapRecord = p.BestLapTime;
+                PlayerPrefs.SetFloat(BestKey, p.BestLapTime);
+                PlayerPrefs.Save();
+            }
         }
     }
 }

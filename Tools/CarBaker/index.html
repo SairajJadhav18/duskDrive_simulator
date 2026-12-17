@@ -1,0 +1,158 @@
+<!doctype html><html><body style="margin:0;background:transparent">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const renderer = new THREE.WebGLRenderer({antialias:false, alpha:true, preserveDrawingBuffer:true});
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const loader = new GLTFLoader();
+// ---- our own wheels: low-poly rims and tyres built from primitives ----
+const mat = (c, rough = 0.8, metal = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: metal, flatShading: true });
+function buildWheel(style, R, W, side, rimColor) {
+  // The wheel's axle runs along X; side = +1 when the outer face points to +X.
+  const g = new THREE.Group();
+  const rubber = mat(0x24222b, 0.95), wall = mat(0x34313d, 0.9), rim = mat(rimColor, 0.35, 0.6), dark = mat(0x18161d, 0.9);
+  const axleX = (geo) => { geo.rotateZ(Math.PI / 2); return geo; };
+  const off = style === 'offroad';
+  const tyreR = off ? R * 1.06 : R, tyreW = off ? W * 1.15 : W * 0.95;
+  const rimR = off ? tyreR * 0.56 : tyreR * 0.74;
+  const segs = off ? 12 : 16;
+  // tyre body and the sidewall ring
+  g.add(new THREE.Mesh(axleX(new THREE.CylinderGeometry(tyreR * (off ? 0.95 : 1), tyreR * (off ? 0.95 : 1), tyreW, segs)), rubber));
+  const sw = new THREE.Mesh(axleX(new THREE.CylinderGeometry(tyreR * 0.97, tyreR * 0.97, 0.02, segs)), wall);
+  sw.position.x = side * tyreW / 2; g.add(sw);
+  if (off) {
+    // chunky tread blocks, staggered left and right
+    const n = 14;
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2;
+      for (const s of [-1, 1]) {
+        if ((i % 2 === 0) !== (s > 0)) continue;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(tyreW * 0.5, tyreR * 0.09, tyreR * 0.3), rubber);
+        b.position.set(s * tyreW * 0.25, Math.cos(a) * tyreR * 0.97, Math.sin(a) * tyreR * 0.97);
+        b.rotation.x = -a;
+        g.add(b);
+      }
+      // shoulder lugs on the outer sidewall
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.03, tyreR * 0.16, tyreR * 0.18), wall);
+      l.position.set(side * (tyreW / 2 + 0.01), Math.cos(a + 0.2) * tyreR * 0.82, Math.sin(a + 0.2) * tyreR * 0.82);
+      l.rotation.x = -(a + 0.2);
+      g.add(l);
+    }
+  } else {
+    // a thin tread groove ring for a sporty low profile
+    const groove = new THREE.Mesh(axleX(new THREE.CylinderGeometry(tyreR * 1.002, tyreR * 1.002, tyreW * 0.12, segs)), dark);
+    g.add(groove);
+  }
+  // rim: a recessed barrel, a lip ring, spokes and a centre cap
+  const face = side * (tyreW / 2 + 0.005);
+  const barrel = new THREE.Mesh(axleX(new THREE.CylinderGeometry(rimR, rimR, 0.02, segs)), dark);
+  barrel.position.x = face - side * 0.02; g.add(barrel);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(rimR * 0.93, rimR * 0.08, 4, segs), rim);
+  lip.rotation.y = Math.PI / 2; lip.position.x = face; g.add(lip);
+  const spokes = off ? 6 : 5;
+  for (let i = 0; i < spokes; i++) {
+    const a = i / spokes * Math.PI * 2;
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.03, rimR * 0.86, off ? rimR * 0.3 : rimR * 0.11), rim);
+    sp.position.set(face, Math.cos(a) * rimR * 0.45, Math.sin(a) * rimR * 0.45);
+    sp.rotation.x = -a;
+    g.add(sp);
+    if (!off) {   // split spokes for the sport rim
+      const sp2 = sp.clone(); sp2.rotation.x = -a - 0.2; sp2.position.set(face, Math.cos(a + 0.2) * rimR * 0.45, Math.sin(a + 0.2) * rimR * 0.45); g.add(sp2);
+    }
+  }
+  if (off) {   // beadlock bolts around the lip
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10 * Math.PI * 2;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.035), mat(0xb8bcc6, 0.4, 0.7));
+      b.position.set(face + side * 0.02, Math.cos(a) * rimR * 0.93, Math.sin(a) * rimR * 0.93);
+      g.add(b);
+    }
+  } else {   // a red brake caliper behind the spokes
+    const cal = new THREE.Mesh(new THREE.BoxGeometry(0.06, rimR * 0.5, rimR * 0.34), mat(0xd8323c, 0.5));
+    cal.position.set(face - side * 0.05, rimR * 0.48, -rimR * 0.3); g.add(cal);
+  }
+  const cap = new THREE.Mesh(axleX(new THREE.CylinderGeometry(rimR * 0.2, rimR * 0.2, 0.04, 8)), off ? mat(0xb8bcc6, 0.4, 0.7) : rim);
+  cap.position.x = face + side * 0.02; g.add(cap);
+  return g;
+}
+
+function swapWheels(root, style, rimColor) {
+  if (!style) return;
+  root.updateMatrixWorld(true);
+  const wheels = [];
+  root.traverse(o => { if (/^Wheel_/i.test(o.name)) wheels.push(o); });
+  for (const w of wheels) {
+    const box = new THREE.Box3().setFromObject(w);
+    const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+    const R = Math.max(sz.y, sz.z) / 2, W = sz.x;
+    w.visible = false;
+    const side = c.x >= 0 ? 1 : -1;
+    const nw = buildWheel(style, R, W, side, rimColor);
+    nw.position.copy(c);
+    root.add(nw);
+  }
+}
+
+window.renderCar = async (url, views, size, metersAcross, anchorFromBottom, wheelStyle, rimColor) => {
+  const gltf = await loader.loadAsync(url);
+  const scene = new THREE.Scene();
+  const root = gltf.scene;
+  swapWheels(root, wheelStyle, rimColor ? new THREE.Color(rimColor) : new THREE.Color(0xc9ced8));
+  root.traverse(o => {
+    if (o.isMesh && /^Shadow/i.test(o.name)) o.visible = false;   // replaced by a real shadow on a ground plane
+    if (o.isMesh) {
+      o.castShadow = true; o.receiveShadow = true;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) { if (m.map) { m.map.magFilter = THREE.NearestFilter; m.map.minFilter = THREE.NearestFilter; m.map.needsUpdate = true; } m.flatShading = true; m.needsUpdate = true; }
+    }
+  });
+  scene.add(root);
+  // three-point lighting: warm key from above and behind the camera, cool fill, and a bright rim from the far side
+  scene.add(new THREE.HemisphereLight(0xfff1e0, 0x3a3050, 0.95));
+  const sun = new THREE.DirectionalLight(0xfff0dc, 3.2); sun.position.set(4.5, 7, -2.5);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+  Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 30 });
+  scene.add(sun);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 0.38 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = 0.002; ground.receiveShadow = true; scene.add(ground);
+  // soft ambient-occlusion blob right under the body
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.004; scene.add(blob);
+  const fill = new THREE.DirectionalLight(0xa8c8ff, 0.6); fill.position.set(-4, 2, 3); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffd6f0, 1.4); rim.position.set(-1.5, 3.5, 6); scene.add(rim);
+  const under = new THREE.DirectionalLight(0x8070a0, 0.25); under.position.set(0, -3, 0); scene.add(under);
+  { const b = new THREE.Box3().setFromObject(root); const sx = (b.max.x - b.min.x) * 0.55, sz = (b.max.z - b.min.z) * 0.55; blob.scale.set(sx, sz, 1); blob.position.x = (b.max.x + b.min.x) / 2; blob.position.z = (b.max.z + b.min.z) / 2; }
+  renderer.setSize(size, size);
+  const half = metersAcross / 2;
+  const out = [];
+  for (const v of views) {
+    const yaw = v.yaw * Math.PI / 180, pitch = v.pitch * Math.PI / 180;
+    // anchor: ground centre appears anchorFromBottom of the way up the frame
+    const cam = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, 100);
+    const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)); // view direction
+    cam.position.copy(dir.clone().multiplyScalar(-30));
+    cam.up.set(0,1,0);
+    cam.lookAt(0,0,0);
+    // shift so the ground centre sits at anchorFromBottom
+    const shift = (0.5 - anchorFromBottom) * metersAcross;
+    cam.updateMatrixWorld();
+    const upv = new THREE.Vector3(); cam.getWorldDirection(new THREE.Vector3());
+    upv.set(0,1,0).applyQuaternion(cam.quaternion);
+    cam.position.add(upv.multiplyScalar(shift));
+    cam.updateProjectionMatrix();
+    renderer.render(scene, cam);
+    out.push(renderer.domElement.toDataURL('image/png'));
+  }
+  // body width in metres for scale
+  const box = new THREE.Box3().setFromObject(root);
+  return { frames: out, size: [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z] };
+};
+window.ready = true;
+</script></body></html>
