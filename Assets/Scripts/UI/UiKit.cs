@@ -11,10 +11,10 @@ namespace DuskDrift
     {
         static readonly Dictionary<string, Texture2D> cache = new Dictionary<string, Texture2D>();
 
-        public static Texture2D Tex(string key, System.Func<PixelCanvas> paint)
+        public static Texture2D Tex(string key, System.Func<PixelCanvas> paint, bool smooth = false, bool repeat = false)
         {
             if (cache.TryGetValue(key, out var t) && t != null) return t;
-            t = paint().ToTexture(false);
+            t = paint().ToTexture(repeat, smooth);
             t.name = "DuskDrift UI " + key;
             cache[key] = t;
             return t;

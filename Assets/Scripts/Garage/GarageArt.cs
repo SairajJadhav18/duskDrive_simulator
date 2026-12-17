@@ -97,8 +97,8 @@ namespace DuskDrift
             // with a dark crease where two tyres meet and fine diagonal sipes. Only the top tyre shows its sidewall,
             // with a moulded ring, faded lettering and the dark hole with its bead.
             Color rubberHi = Hx("#4A4A5C"), rubber = Hx("#2A2A35"), rubberDk = Hx("#14141B"), crease = Hx("#060609");
-            Color wallHi = Hx("#3E3E4E"), wallMid = Hx("#2A2A36"), wallDk = Hx("#1B1B24"), letter = Hx("#8C8CA0");
-            void Tyre(float cx, float baseY, float rx, float ry, float h, int phase, bool showTop)
+            Color wallHi = Hx("#3E3E4E"), wallMid = Hx("#2A2A36"), wallDk = Hx("#1B1B24"), letter = Hx("#8A7A48");
+            void Tyre(float cx, float baseY, float rx, float ry, float h, int phase, bool showTop, float ao = 1f)
             {
                 for (int x = Mathf.FloorToInt(cx - rx); x <= Mathf.CeilToInt(cx + rx); x++)
                 {
@@ -115,9 +115,12 @@ namespace DuskDrift
                         float l = side * (0.35f + 0.65f * bulge) + (v > 0.55f ? 0.12f * bulge : 0f);
                         Color c = l < 0.5f ? Color.Lerp(rubberDk, rubber, l * 2f) : Color.Lerp(rubber, rubberHi, (l - 0.5f) * 2f);
                         // fine diagonal sipes on the tread face only, faint and lighter-dark
-                        float sp = (ang * 7f + v * 1.6f + phase * 0.37f) % 1f;
+                        float sp = (ang * 7f + Mathf.Abs(v - 0.5f) * 1.4f + phase * 0.37f) % 1f;   // chevron tread
                         if (sp < 0f) sp += 1f;
                         if (v > 0.2f && v < 0.85f && sp < 0.22f && Mathf.Abs(u) < 0.95f) c = Color.Lerp(c, rubberDk, 0.45f);
+                        // neon bounce from the sign on the far right edge, and darker low in the stack
+                        if (u > 0.78f) c = Color.Lerp(c, Hx("#5FD8F0"), (u - 0.78f) * 0.9f * bulge);
+                        c = Color.Lerp(Color.black, c, ao);
                         if (y == y0) c = crease;                              // seam with the tyre below / the floor
                         else if (y == y0 + 1) c = Color.Lerp(c, crease, 0.5f);
                         Set(x, y, c);
@@ -135,7 +138,7 @@ namespace DuskDrift
                     int ox = Mathf.RoundToInt(cx + Mathf.Cos(a) * rx * 0.8f), oy = Mathf.RoundToInt(top + Mathf.Sin(a) * ry * 0.76f);
                     Set(ox, oy, wallDk);                                    // moulded ring
                     // faded lettering on the near half: short dashes in two words
-                    if (Mathf.Sin(a) < -0.2f && (k % 24) < 9 && (k % 3) != 2)
+                    if (Mathf.Sin(a) < -0.15f && (k % 24) < 11 && (k % 4) != 3)
                         Set(Mathf.RoundToInt(cx + Mathf.Cos(a) * rx * 0.9f), Mathf.RoundToInt(top + Mathf.Sin(a) * ry * 0.88f), letter);
                 }
                 // hole: bead lip, then the dark inside showing the inner wall on the far side
@@ -154,7 +157,7 @@ namespace DuskDrift
                 for (int i = 0; i < stackN[st]; i++)
                 {
                     float jitter = ((i * 37 + st * 11) % 5 - 2f) * 0.7f;
-                    Tyre(sx + jitter, stackY[st] + i * 7f, 16f, 5.5f, 7f, i * 3 + st, i == stackN[st] - 1);
+                    Tyre(sx + jitter, stackY[st] + i * 7f, 16f, 5.5f, 7f, i * 3 + st, i == stackN[st] - 1, 0.72f + 0.28f * (i + 1f) / stackN[st]);
                 }
             }
             Ellipse(80, FloorY - 5f, 14, 4.2f, new Color(0f, 0f, 0f, 0.4f));

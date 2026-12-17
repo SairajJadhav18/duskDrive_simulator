@@ -5,7 +5,7 @@ namespace DuskDrift
     /// <summary>
     /// Immediate-mode race HUD, laid out like a beach-rally game:
     /// position and lap top-left with thin underlines, race and lap time top-right, style points top-centre,
-    /// a round minimap bottom-left, the neon rev dial bottom-right with boost, shield and item slots beside it,
+    /// a round minimap bottom-left, the 3D rev gauge bottom-right with boost, shield and item slots beside it,
     /// rival name tags over their cars, the lights-out gantry, results and pause.
     /// </summary>
     public partial class RaceHUD : MonoBehaviour
@@ -139,6 +139,7 @@ namespace DuskDrift
 
         void Update()
         {
+            if (world != null && world.Player != null) GaugeUpdate(world.Player, paused ? 0f : Time.deltaTime);
             if (world != null && world.Player != null)
                 shownStyle = Mathf.MoveTowards(shownStyle, world.Player.Style, Mathf.Max(30f, Mathf.Abs(world.Player.Style - shownStyle) * 6f) * Time.unscaledDeltaTime);
         }
@@ -273,94 +274,266 @@ namespace DuskDrift
 
         // ---------------- start lights ----------------
 
+        static Texture2D T(string key, System.Func<PixelCanvas> paint, bool repeat = false) => UiKit.Tex(key, paint, true, repeat);
+        static readonly Color LampRed = new Color(1f, 0.12f, 0.1f), LampGreen = new Color(0.15f, 1f, 0.3f);
+
+        void Draw(Rect r, Texture2D t, Color tint)
+        {
+            var old = GUI.color;
+            GUI.color = tint;
+            GUI.DrawTexture(r, t);
+            GUI.color = old;
+        }
+
+        Rect Around(Vector2 c, float half) => new Rect(c.x - half, c.y - half, half * 2f, half * 2f);
+
+        /// <summary>
+        /// The lights-out gantry: a chrome banner with smoked glass and a checkered flag waving behind it,
+        /// carrying five glossy light pods. It drops in on its cables with a bounce and a swing, the red lamps
+        /// come on one by one, then all go out together, the green lamps flash, the flag snaps to full
+        /// brightness and the gantry is pulled up out of view.
+        /// </summary>
         void Gantry(float W)
         {
             var st = world.CurrentPhase;
-            float y;
+            float y, swing, go;   // go: 0 while waiting, 1 at lights out fading to 0
             if (st == RaceWorld.Phase.Countdown)
             {
-                float t = Mathf.Clamp01(world.StartClock / 0.5f);
-                y = -(1f - (1f - (1f - t) * (1f - t))) * 230f;
+                float t = world.StartClock;
+                // damped spring drop: overshoots a little and settles
+                y = -Mathf.Exp(-5.5f * t) * Mathf.Cos(10f * t) * 330f;
+                swing = 3.2f * Mathf.Exp(-3f * t) * Mathf.Sin(8.5f * t);
+                go = 0f;
             }
             else
             {
-                if (world.RaceTime > 1.6f) return;
-                float t = Mathf.Clamp01((world.RaceTime - 0.9f) / 0.5f);
-                y = -t * t * 230f;
+                if (st != RaceWorld.Phase.Racing || world.RaceTime > 1.7f) return;
+                float t = Mathf.Clamp01((world.RaceTime - 0.85f) / 0.6f);
+                y = -t * t * 330f;
+                swing = -1.5f * t;
+                go = 1f - Mathf.Clamp01((world.RaceTime - 0.9f) / 0.8f);
             }
 
-            float spacing = 98f * s, r = 34f * s;
-            float panelW = spacing * 5f + 30f * s, panelH = 190f * s;
-            var panel = new Rect((W - panelW) / 2f, (24f + y) * s, panelW, panelH);
-            Box(new Rect(W / 2f - 5f * s, 0f, 10f * s, Mathf.Max(0f, panel.y + 4f * s)), new Color(0.12f, 0.12f, 0.16f, 1f));
-            Box(new Rect(panel.x - 5f * s, panel.y - 5f * s, panel.width + 10f * s, panel.height + 10f * s), new Color(0.35f, 0.36f, 0.45f, 1f));
-            Box(panel, new Color(0.06f, 0.06f, 0.09f, 1f));
+            float P = 230f * s;                  // pod canvas size on screen
+            float spacing = 150f * s;
+            float bannerW = spacing * 5f + 70f * s, bannerH = P * 0.6f;
+            float cy = (24f + y) * s + P / 2f;
+            var banner = new Rect(W / 2f - bannerW / 2f, cy - bannerH / 2f, bannerW, bannerH);
 
+            var m = GUI.matrix;
+            GUIUtility.RotateAroundPivot(swing, new Vector2(W / 2f, 0f));
+
+            // cables
+            foreach (float cx in new[] { banner.x + bannerW * 0.2f, banner.xMax - bannerW * 0.2f })
+            {
+                Box(new Rect(cx - 2.5f * s, 0f, 5f * s, Mathf.Max(0f, banner.y + 6f * s)), new Color(0.06f, 0.06f, 0.09f, 1f));
+                Box(new Rect(cx - 1.5f * s, 0f, 1.5f * s, Mathf.Max(0f, banner.y + 6f * s)), new Color(0.4f, 0.44f, 0.56f, 1f));
+            }
+            // soft shadow under the banner
+            Draw(new Rect(banner.x - 30f * s, banner.y + 10f * s, banner.width + 60f * s, banner.height + 50f * s), T("glow", () => HorizonArt.Glow(128, Color.white)), new Color(0f, 0f, 0f, 0.55f));
+
+            float k = 0.75f * s;   // banner art px to screen px
+            UiKit.Nine(banner, T("banner", () => HudArt.Banner()), 128, 40, k, Color.white);
+
+            // checkered flag waving behind the glass
+            var inner = new Rect(banner.x + 15f * k, banner.y + 15f * k, banner.width - 30f * k, banner.height - 30f * k);
+            GUI.BeginGroup(inner);
+            {
+                var flag = T("checker", () => HudArt.Checker(), true);
+                float tile = 96f * s;
+                const int N = 56;
+                float sw = inner.width / N, time = Time.time * (go > 0f ? 11f : 5f);
+                float alpha = 0.55f + 0.45f * go;
+                for (int j = 0; j < N; j++)
+                {
+                    float f = j / (float)N;
+                    float ph = f * Mathf.PI * 2f * 1.4f - time;
+                    float amp = inner.height * (0.05f + 0.07f * f) * (1f + go * 0.6f);
+                    float yo = Mathf.Sin(ph) * amp;
+                    float shade = 0.72f + 0.3f * Mathf.Cos(ph);
+                    var old = GUI.color;
+                    GUI.color = new Color(shade, shade, shade, alpha);
+                    float u0 = j * sw / tile, v0 = 0f;
+                    GUI.DrawTextureWithTexCoords(new Rect(j * sw, -inner.height * 0.15f + yo, sw + 1f, inner.height * 1.3f), flag,
+                        new Rect(u0, v0, sw / tile, inner.height * 1.3f / tile));
+                    GUI.color = old;
+                }
+                // smoked glass over the flag, with a reflection band
+                Box(new Rect(0f, 0f, inner.width, inner.height), new Color(0.02f, 0.02f, 0.06f, 0.3f * (1f - go)));
+                Box(new Rect(0f, 0f, inner.width, inner.height * 0.22f), new Color(1f, 1f, 1f, 0.07f));
+            }
+            GUI.EndGroup();
+
+            var podTex = T("pod", () => HudArt.Pod());
             for (int i = 0; i < 5; i++)
             {
-                bool lit = st == RaceWorld.Phase.Countdown && i < world.LightsLit;
+                float px = W / 2f + spacing * (i - 2f);
+                var pr = new Rect(px - P / 2f, cy - P / 2f, P, P);
+                Draw(new Rect(pr.x + 8f * s, pr.y + 10f * s, P, P), podTex, new Color(0f, 0f, 0f, 0.45f));
+                Draw(pr, podTex, Color.white);
+
+                bool red = st == RaceWorld.Phase.Countdown && i < world.LightsLit;
                 float litFor = world.StartClock - (world.LightsDelay + i * world.LightInterval);
-                float pop = lit ? 1f + 0.18f * Mathf.Exp(-Mathf.Max(0f, litFor) * 9f) : 1f;
-                float cx = panel.x + 15f * s + spacing * (i + 0.5f);
-                for (int row = 0; row < 2; row++)
+                float pop = red ? 1f + 0.35f * Mathf.Exp(-Mathf.Max(0f, litFor) * 8f) : 1f;
+                bool green = go > 0f && Mathf.Repeat(world.RaceTime, 0.24f) < 0.17f;
+                for (int lamp = 0; lamp < 2; lamp++)
                 {
-                    var c = new Vector2(cx, panel.y + panelH * (row == 0 ? 0.3f : 0.7f));
-                    Circle(c, r + 6f * s, new Color(0.02f, 0.02f, 0.03f, 1f));
-                    if (lit)
+                    var lc = new Vector2(px, pr.y + P * (1f - HudArt.PodLampY[lamp]));
+                    float lr = HudArt.PodLensR * P;
+                    bool on = lamp == 0 ? red : green;
+                    Color tint = lamp == 0 ? LampRed : LampGreen;
+                    string key = (lamp == 0 ? "red" : "green") + (on ? "On" : "Off");
+                    Draw(Around(lc, lr), T("lens" + key, () => HudArt.Lens(tint, on)), Color.white);
+                    if (on)
                     {
-                        Circle(c, r * 1.9f * pop, new Color(1f, 0.1f, 0.05f, 0.22f));
-                        Circle(c, r * pop, new Color(1f, 0.12f, 0.08f, 1f));
-                        Circle(c + new Vector2(-r * 0.25f, -r * 0.3f), r * 0.38f, new Color(1f, 0.7f, 0.6f, 0.9f));
-                    }
-                    else
-                    {
-                        Circle(c, r, new Color(0.20f, 0.04f, 0.04f, 1f));
-                        Circle(c + new Vector2(-r * 0.25f, -r * 0.3f), r * 0.25f, new Color(0.35f, 0.12f, 0.12f, 1f));
+                        float a = lamp == 0 ? 0.55f : 0.65f * go;
+                        Draw(Around(lc, lr * 2.6f * pop), T("glow", () => HorizonArt.Glow(128, Color.white)), new Color(tint.r, tint.g, tint.b, a));
+                        Draw(Around(lc, lr * 1.25f), T("glow", () => HorizonArt.Glow(128, Color.white)), new Color(1f, 1f, 1f, 0.25f * pop));
                     }
                 }
             }
+            GUI.matrix = m;
         }
 
-        // ---------------- rev dial ----------------
+        // ---------------- rev gauge ----------------
 
-        static float DialAngle(float value01) => -135f + 270f * value01;
+        static float DialAngle(float value01) => HudArt.DialAngle(value01);
 
+        float needle = 0.12f, needleVel, gearPop, shiftFlash;
+        int lastGear = int.MinValue;
+
+        /// <summary>Needle spring, start-up sweep, limiter flutter and gear-change pop. Runs once per frame.</summary>
+        void GaugeUpdate(Racer car, float dt)
+        {
+            if (dt <= 0f) return;
+            float target = car.Engine.Rpm01;
+            if (world.CurrentPhase == RaceWorld.Phase.Countdown && world.StartClock < 1.6f)
+            {
+                // ignition sweep: needle runs to the stop and back while the gantry drops in
+                float t = world.StartClock / 1.6f;
+                float sweep = t < 0.45f ? Mathf.SmoothStep(0f, 1f, t / 0.45f) : 1f - Mathf.SmoothStep(0f, 1f, (t - 0.45f) / 0.55f);
+                target = Mathf.Max(target, sweep);
+            }
+            if (car.Engine.Rpm01 > 0.965f) target += Random.Range(-0.025f, 0.01f);   // bouncing on the limiter
+            const float K = 260f, D = 20f;                                             // slightly underdamped
+            for (float left = dt; left > 0f; left -= 1f / 240f)
+            {
+                float h = Mathf.Min(left, 1f / 240f);
+                needleVel += (K * (target - needle) - D * needleVel) * h;
+                needle += needleVel * h;
+            }
+            needle = Mathf.Clamp(needle, -0.02f, 1.03f);
+            int g = car.Engine.Gear;
+            if (lastGear != int.MinValue && g != lastGear) gearPop = 1f;
+            lastGear = g;
+            gearPop = Mathf.Max(0f, gearPop - dt * 3.5f);
+            shiftFlash += dt;
+        }
+
+        /// <summary>
+        /// A solid, lit rev gauge: drop shadow and a visible side wall so it reads as a thick puck, chrome bezel,
+        /// recessed face, a sprung blade needle with its own shadow, a glass reflection, an LCD speed readout,
+        /// and a row of shift lights over the top that fill up with revs and flash on the limiter.
+        /// </summary>
         void Dial(Vector2 c, float R, Racer car)
         {
-            Circle(c, R + 7f * s, new Color(Cyan.r, Cyan.g, Cyan.b, 0.30f));
-            Circle(c, R + 3f * s, Cyan);
-            Circle(c, R, new Color(Face.r, Face.g, Face.b, 0.92f));
-            Circle(c, R * 0.60f, new Color(0f, 0f, 0f, 0.28f));
+            float speed01 = Mathf.Clamp01(Mathf.Abs(car.Speed) / Mathf.Max(1f, car.Spec.TopSpeed));
+            if (Event.current.type == EventType.Repaint && (speed01 > 0.85f || car.IsBoosting))
+                c += new Vector2(Random.Range(-1f, 1f), Random.Range(-1f, 1f)) * (car.IsBoosting ? 1.8f : 0.9f) * s;
 
-            for (int i = 0; i <= 50; i++)
+            float Ro = R + 12f * s;                 // bezel outer radius
+            float Rf = Ro * HudArt.FaceR;           // face radius
+            var glow = T("glow", () => HorizonArt.Glow(128, Color.white));
+
+            // boost halo
+            if (car.IsBoosting)
             {
-                float v = i * 0.2f;
-                bool major = i % 5 == 0, red = v >= 8f - 0.01f;
-                Color col = red ? Red : (major ? Color.white : new Color(0.7f, 0.85f, 1f, 0.7f));
-                Spoke(c, DialAngle(v / 10f), R * (major ? 0.80f : 0.88f), R * 0.95f, (major ? 3.5f : 1.6f) * s, col);
+                var fl = world.Theme.palette.flame;
+                Draw(Around(c, Ro * 1.55f), glow, new Color(fl.r, fl.g, fl.b, 0.45f + 0.15f * Mathf.Sin(Time.time * 30f)));
             }
-            for (float v = 8f; v <= 10f; v += 0.05f)
-                Spoke(c, DialAngle(v / 10f), R * 0.955f, R * 0.985f, 3f * s, Red);
+            // drop shadow and the side wall of the puck
+            Draw(Around(c + new Vector2(10f, 16f) * s, Ro * 1.3f), glow, new Color(0f, 0f, 0f, 0.75f));
+            var body = T("gaugeBody", () => HudArt.GaugeBody());
+            for (int i = 7; i >= 1; i--)
+            {
+                float k = i / 7f;
+                Draw(Around(c + new Vector2(0f, 11f * s * k), Ro), body, new Color(0.22f - 0.1f * k, 0.24f - 0.1f * k, 0.34f - 0.12f * k, 1f));
+            }
+            Draw(Around(c, Ro), body, Color.white);
 
+            // red zone heats up as the needle gets near it, and the face flashes on the limiter
+            float heat = Mathf.Clamp01((needle - 0.72f) / 0.2f);
+            if (heat > 0f)
+            {
+                float a = DialAngle(0.9f) * Mathf.Deg2Rad;
+                Draw(Around(c + new Vector2(Mathf.Sin(a), -Mathf.Cos(a)) * Rf * 0.86f, Rf * 0.55f), glow, new Color(1f, 0.15f, 0.25f, 0.45f * heat));
+            }
+            bool limiter = car.Engine.Rpm01 > 0.95f;
+            if (limiter && Mathf.Repeat(shiftFlash, 0.12f) < 0.06f) Circle(c, Rf * 0.98f, new Color(1f, 0.1f, 0.2f, 0.12f));
+
+            // numbers
             for (int n = 0; n <= 10; n++)
             {
                 float a = DialAngle(n / 10f) * Mathf.Deg2Rad;
-                var pos = c + new Vector2(Mathf.Sin(a), -Mathf.Cos(a)) * R * 0.68f;
-                CenterText(pos, n.ToString(), dialNum, n >= 8 ? Red : Color.white);
+                var pos = c + new Vector2(Mathf.Sin(a), -Mathf.Cos(a)) * Rf * 0.70f;
+                CenterText(pos + new Vector2(1.5f, 2f) * s, n.ToString(), dialNum, new Color(0f, 0f, 0f, 0.7f));
+                CenterText(pos, n.ToString(), dialNum, n >= 8 ? new Color(1f, 0.35f, 0.42f) : Color.white);
             }
-            CenterText(c + new Vector2(0f, -R * 0.50f), "x1000", tiny, new Color(1f, 1f, 1f, 0.75f));
-            CenterText(c + new Vector2(0f, -R * 0.39f), "rpm", tiny, new Color(1f, 1f, 1f, 0.75f));
+            CenterText(c + new Vector2(0f, -Rf * 0.42f), "x1000 rpm", tiny, new Color(0.75f, 0.85f, 1f, 0.7f));
 
-            CenterText(c + new Vector2(R * 0.44f, -R * 0.04f), car.Engine.GearLabel, gearStyle, Orange, 0.35f);
+            // gear: a small chrome-ringed window that pops on a shift
+            var gc = c + new Vector2(Rf * 0.44f, -Rf * 0.02f);
+            Circle(gc, Rf * 0.17f, new Color(0.5f, 0.56f, 0.7f, 1f));
+            Circle(gc, Rf * 0.15f, new Color(0.02f, 0.02f, 0.05f, 1f));
+            if (gearPop > 0f) Draw(Around(gc, Rf * 0.4f * (1f + gearPop * 0.4f)), glow, new Color(Orange.r, Orange.g, Orange.b, 0.6f * gearPop));
+            var gm = GUI.matrix;
+            float gs = 1f + 0.45f * gearPop * gearPop;
+            GUIUtility.ScaleAroundPivot(new Vector2(gs, gs), gc);
+            CenterText(gc, car.Engine.GearLabel, gearStyle, Orange, 0.35f);
+            GUI.matrix = gm;
+
+            // LCD speed readout with unlit segments behind the digits
+            var lcd = new Rect(c.x - Rf * 0.42f, c.y + Rf * 0.34f, Rf * 0.84f, Rf * 0.4f);
+            UiKit.Nine(lcd, T("lcd", () => HudArt.Lcd()), 128, 24, 0.5f * s, Color.white);
             int kmh = Mathf.RoundToInt(Mathf.Abs(car.Speed) * 0.024f);
-            CenterText(c + new Vector2(-R * 0.06f, R * 0.24f), kmh.ToString("000"), speedStyle, Teal, 0.35f);
-            CenterText(c + new Vector2(0f, R * 0.58f), "km/h", tiny, Pink);
+            var lc = new Vector2(lcd.center.x, lcd.center.y + 1f * s);
+            CenterText(lc, "888", speedStyle, new Color(Teal.r, Teal.g, Teal.b, 0.08f));
+            CenterText(lc, kmh.ToString("000"), speedStyle, Teal, 0.3f);
+            CenterText(c + new Vector2(0f, Rf * 0.86f), "km/h", tiny, Pink);
 
-            float ang = DialAngle(car.Engine.Rpm01);
-            Spoke(c, ang, -R * 0.16f, R * 0.84f, 10f * s, new Color(Pink.r, Pink.g, Pink.b, 0.22f));
-            Spoke(c, ang, -R * 0.16f, R * 0.84f, 4f * s, Pink);
-            Circle(c, 11f * s, Color.white);
-            Circle(c, 6f * s, Pink);
+            // needle: shadow first, then the blade, a glow at the tip and the chrome hub
+            float ang = DialAngle(needle);
+            float Hn = Rf * 0.93f / 0.96f;
+            var ntex = T("needle", () => HudArt.Needle());
+            var m = GUI.matrix;
+            GUIUtility.RotateAroundPivot(ang, c + new Vector2(6f, 9f) * s);
+            Draw(Around(c + new Vector2(6f, 9f) * s, Hn), ntex, new Color(0f, 0f, 0f, 0.5f));
+            GUI.matrix = m;
+            GUIUtility.RotateAroundPivot(ang, c);
+            Draw(Around(c, Hn), ntex, Color.white);
+            Draw(Around(c + new Vector2(0f, -Hn * 0.84f), Rf * 0.12f), glow, new Color(1f, 0.4f, 0.55f, 0.55f));
+            GUI.matrix = m;
+            Draw(Around(c, Rf * 0.13f), T("hub", () => HudArt.Hub()), Color.white);
+
+            Draw(Around(c, Ro), T("glass", () => HudArt.Glass()), Color.white);
+
+            // shift lights across the top
+            const int L = 9;
+            float lit = Mathf.Clamp01((needle - 0.58f) / (0.93f - 0.58f)) * L;
+            bool flash = limiter && Mathf.Repeat(shiftFlash, 0.14f) < 0.07f;
+            var ledOn = T("ledOn", () => HudArt.Led(true));
+            var ledOff = T("ledOff", () => HudArt.Led(false));
+            for (int i = 0; i < L; i++)
+            {
+                float a = Mathf.Lerp(-34f, 34f, i / (L - 1f)) * Mathf.Deg2Rad;
+                var p = c + new Vector2(Mathf.Sin(a), -Mathf.Cos(a)) * (Ro + 20f * s);
+                Color col = i < 4 ? new Color(0.2f, 1f, 0.45f) : (i < 7 ? new Color(1f, 0.8f, 0.15f) : new Color(1f, 0.15f, 0.25f));
+                if (limiter) col = new Color(0.4f, 0.75f, 1f);
+                bool on = limiter ? flash : i < lit;
+                float r = 11f * s;
+                Draw(Around(p, r), on ? ledOn : ledOff, on ? col : Color.Lerp(col, Color.white, 0.1f));
+                if (on) Draw(Around(p, r * 2.8f), glow, new Color(col.r, col.g, col.b, 0.5f));
+            }
         }
 
         // ---------------- boost / shield / item ----------------
