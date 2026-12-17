@@ -38,7 +38,7 @@ Garage: A/D or click a card to change car, Q/E or the arrows under the car to ch
 ## Setup (about 2 minutes)
 
 1. In Unity Hub, create a new project with **Unity 6 (6000.x)** using the **Universal 2D** template. Unity 2022.3 LTS also works.
-2. Copy the `Assets/Scripts` folder from here into your project's `Assets` folder.
+2. Copy the `Assets/Scripts` and `Assets/Resources` folders from here into your project's `Assets` folder (Resources holds the car sprites).
 3. Create a new empty scene, add an empty GameObject and name it `Game`.
 4. Add the **GameBootstrap** component to it.
 5. Press **Play**.
