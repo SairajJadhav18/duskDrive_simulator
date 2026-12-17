@@ -22,6 +22,7 @@ namespace DuskDrift
 
         Camera cam;
         GarageScreen garage;
+        MenuScreens menus;
         RaceWorld world;
         RaceFrame frame;
         RaceRenderer raceRenderer;
@@ -30,7 +31,7 @@ namespace DuskDrift
         CarModel car = CarModel.Racecar;
         string carArt;
         LevelId level = LevelId.Beach;
-        bool inGarage, paused;
+        bool inGarage, inTitle, paused;
         int shownAt = -1;
 
         /// <summary>
@@ -54,6 +55,7 @@ namespace DuskDrift
         void Awake()
         {
             SharpRendering();
+            GameSettings.Apply();
             Application.targetFrameRate = 60;
             cam = Camera.main;
             if (cam == null)
@@ -67,20 +69,43 @@ namespace DuskDrift
             garage = new GameObject("Garage Screen").AddComponent<GarageScreen>();
             garage.Init(cam);
             garage.Selected = (c, a, l) => { car = c; carArt = a; level = l; BuildRace(); };
-            garage.Back = () => { if (world != null) ShowRace(); };
-            ShowGarage();
+            garage.Back = () => { if (world != null) ShowRace(); else ShowTitle(); };
+
+            menus = new GameObject("Menus").AddComponent<MenuScreens>();
+            menus.OnPlay = ShowGarage;
+            menus.OnQuit = QuitGame;
+            ShowTitle();
+        }
+
+        void ShowTitle()
+        {
+            inTitle = true; inGarage = false; paused = false;
+            garage.Hide();
+            if (raceRoot != null) raceRoot.SetActive(false);
+            cam.backgroundColor = ThemePalette.Hex("#1A0B2E");
+            menus.ShowTitle();
+        }
+
+        void QuitGame()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
         }
 
         void ShowGarage()
         {
+            inTitle = false;
             inGarage = true;
             if (raceRoot != null) raceRoot.SetActive(false);
-            garage.Show(world != null, car, level);
+            garage.Show(true, car, level);
         }
 
         void ShowRace()
         {
-            inGarage = false;
+            inGarage = false; inTitle = false;
             shownAt = Time.frameCount;      // ignore the key that closed the garage
             garage.Hide();
             if (raceRoot != null) raceRoot.SetActive(true);
@@ -146,6 +171,8 @@ namespace DuskDrift
             hud.OnContinue = NextTrack;
             hud.OnGarage = () => { paused = false; ShowGarage(); };
             hud.OnResume = () => paused = false;
+            hud.OnSettings = () => { hud.menuOpen = true; menus.OpenSettings(() => hud.menuOpen = false); };
+            hud.OnMainMenu = () => { menus.HideAll(); ShowTitle(); };
             raceSaved = false;
 
             world.StartRace();
@@ -174,7 +201,8 @@ namespace DuskDrift
 
         void Update()
         {
-            if (inGarage || world == null) return;
+            if (inGarage || inTitle || world == null) return;
+            if (menus.Active || Time.frameCount - menus.ClosedAt <= 1) { raceRenderer.Paused = paused; hud.paused = paused; return; }
             if (Time.frameCount == shownAt) { world.Step(Time.deltaTime); return; }
 
             if (GameInput.GaragePressed()) { paused = false; ShowGarage(); return; }

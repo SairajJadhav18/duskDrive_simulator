@@ -192,8 +192,8 @@ namespace DuskDrift
             ResultStyles();
             float k = Mathf.Max(1f, Mathf.Round(4f * s));
             Box(new Rect(0, 0, W, H), new Color(0.02f, 0.01f, 0.06f, 0.6f));
-            float pw = 520f * s, bh = 92f * s, gap = 22f * s;
-            float ph = 150f * s + 3f * bh + 2f * gap + 50f * s;
+            float pw = 520f * s, bh = 78f * s, gap = 16f * s;
+            float ph = 150f * s + 5f * bh + 4f * gap + 40f * s;
             float px = (W - pw) / 2f, py = (H - ph) / 2f;
             UiKit.Panel(new Rect(px, py, pw, ph), k);
             var banner = new Rect(px - 20f * s, py + 18f * s, pw + 40f * s, 92f * s);
@@ -201,12 +201,12 @@ namespace DuskDrift
             UiKit.Outlined(banner, "PAUSED", rBanner, BannerGold, new Color(0.25f, 0.10f, 0.05f), 3f * s);
             float y = py + 140f * s;
             float bw = pw - 80f * s;
-            var resume = new Rect(px + 40f * s, y, bw, bh);
-            var restart = new Rect(px + 40f * s, y + bh + gap, bw, bh);
-            var garage = new Rect(px + 40f * s, y + 2f * (bh + gap), bw, bh);
-            if (UiKit.Button(resume, "RESUME", rButton, ButtonSkin.Green, k, Cream)) OnResume?.Invoke();
-            if (UiKit.Button(restart, "RESTART", rButton, ButtonSkin.Steel, k, Cream)) OnRestart?.Invoke();
-            if (UiKit.Button(garage, "GARAGE", rButton, ButtonSkin.Steel, k, Cream)) OnGarage?.Invoke();
+            Rect Row(int i) => new Rect(px + 40f * s, y + i * (bh + gap), bw, bh);
+            if (UiKit.Button(Row(0), "RESUME", rButton, ButtonSkin.Green, k, Cream)) OnResume?.Invoke();
+            if (UiKit.Button(Row(1), "RESTART", rButton, ButtonSkin.Steel, k, Cream)) OnRestart?.Invoke();
+            if (UiKit.Button(Row(2), "SETTINGS", rButton, ButtonSkin.Steel, k, Cream)) OnSettings?.Invoke();
+            if (UiKit.Button(Row(3), "GARAGE", rButton, ButtonSkin.Steel, k, Cream)) OnGarage?.Invoke();
+            if (UiKit.Button(Row(4), "MAIN MENU", rButton, ButtonSkin.Orange, k, Cream)) OnMainMenu?.Invoke();
             Label(new Rect(0, py + ph + 10f * s, W, 30f * s), "ESC resume  ·  R restart  ·  G garage  ·  1 2 3 change track", rHint, new Color(1f, 1f, 1f, 0.75f));
         }
     }
