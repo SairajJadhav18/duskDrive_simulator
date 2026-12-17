@@ -66,15 +66,6 @@ namespace DuskDrift
                 Rect(x0, y, x1, y + 1, Color.Lerp(c, Color.white, 0.5f));
             }
 
-            // Tyre stacks (left) and a tool cabinet (right)
-            for (int stack = 0; stack < 2; stack++)
-                for (int i = 0; i < 4 - stack; i++)
-                {
-                    float cx = 30 + stack * 34, cy = FloorY + 6 + i * 10;
-                    Ellipse(cx, cy, 15, 6, Hx("#0B0B12"));
-                    Ellipse(cx, cy + 1, 13, 4.5f, Hx("#1E1E2A"));
-                    Ellipse(cx, cy + 1, 6, 2.2f, Hx("#4A4A5C"));
-                }
             Rect(252, FloorY, 300, 122, Hx("#B8323F"));
             for (int y = FloorY + 6; y < 120; y += 9) { Rect(254, y, 298, y + 6, Hx("#D1414F")); Rect(270, y + 2, 282, y + 3, Hx("#E8E8F0")); }
             Rect(250, 122, 302, 125, Hx("#6E1F28"));
@@ -100,6 +91,74 @@ namespace DuskDrift
             float[] rows = { 4f, 14f, 27f, 41f, 56f, 70f };
             foreach (var ry in rows) Rect(0, (int)ry, W - 1, (int)ry, new Color(grid.r, grid.g, grid.b, 0.55f));
             Rect(0, FloorY - 1, W - 1, FloorY, Hx("#4A4570"));
+
+            // Tyre stacks (left): each tyre is a short cylinder lying flat, drawn bottom to top so the upper ones
+            // sit on the lower ones. The side is the rounded tread: lit from the upper left, bulging in the middle,
+            // with a dark crease where two tyres meet and fine diagonal sipes. Only the top tyre shows its sidewall,
+            // with a moulded ring, faded lettering and the dark hole with its bead.
+            Color rubberHi = Hx("#4A4A5C"), rubber = Hx("#2A2A35"), rubberDk = Hx("#14141B"), crease = Hx("#060609");
+            Color wallHi = Hx("#3E3E4E"), wallMid = Hx("#2A2A36"), wallDk = Hx("#1B1B24"), letter = Hx("#8C8CA0");
+            void Tyre(float cx, float baseY, float rx, float ry, float h, int phase, bool showTop)
+            {
+                for (int x = Mathf.FloorToInt(cx - rx); x <= Mathf.CeilToInt(cx + rx); x++)
+                {
+                    float u = (x + 0.5f - cx) / rx;                    // -1 left .. 1 right
+                    if (Mathf.Abs(u) > 1f) continue;
+                    float ell = ry * Mathf.Sqrt(1f - u * u);
+                    float side = Mathf.Clamp01(0.62f - 0.55f * u - 0.25f * u * u);   // lit from the left, falls off at the rim
+                    int y0 = Mathf.RoundToInt(baseY - ell), y1 = Mathf.RoundToInt(baseY + h - ell);
+                    float ang = Mathf.Asin(Mathf.Clamp(u, -1f, 1f));          // sipes bunch up toward the edges
+                    for (int y = y0; y <= y1; y++)
+                    {
+                        float v = (y - y0 + 0.5f) / (y1 - y0 + 1f);          // 0 bottom .. 1 top of the band
+                        float bulge = Mathf.Sin(v * Mathf.PI);                // rounded profile
+                        float l = side * (0.35f + 0.65f * bulge) + (v > 0.55f ? 0.12f * bulge : 0f);
+                        Color c = l < 0.5f ? Color.Lerp(rubberDk, rubber, l * 2f) : Color.Lerp(rubber, rubberHi, (l - 0.5f) * 2f);
+                        // fine diagonal sipes on the tread face only, faint and lighter-dark
+                        float sp = (ang * 7f + v * 1.6f + phase * 0.37f) % 1f;
+                        if (sp < 0f) sp += 1f;
+                        if (v > 0.2f && v < 0.85f && sp < 0.22f && Mathf.Abs(u) < 0.95f) c = Color.Lerp(c, rubberDk, 0.45f);
+                        if (y == y0) c = crease;                              // seam with the tyre below / the floor
+                        else if (y == y0 + 1) c = Color.Lerp(c, crease, 0.5f);
+                        Set(x, y, c);
+                    }
+                }
+                if (!showTop) return;
+                float top = baseY + h;
+                Ellipse(cx, top, rx, ry, rubberDk);
+                Ellipse(cx - 0.5f, top + 0.2f, rx - 0.7f, ry - 0.5f, wallMid);
+                Ellipse(cx - 1.5f, top + 0.9f, rx * 0.7f, ry * 0.55f, wallHi);     // soft sheen on the lit side
+                Ellipse(cx, top, rx * 0.8f, ry * 0.76f, wallMid);
+                for (int k = 0; k < 96; k++)
+                {
+                    float a = k / 96f * Mathf.PI * 2f;
+                    int ox = Mathf.RoundToInt(cx + Mathf.Cos(a) * rx * 0.8f), oy = Mathf.RoundToInt(top + Mathf.Sin(a) * ry * 0.76f);
+                    Set(ox, oy, wallDk);                                    // moulded ring
+                    // faded lettering on the near half: short dashes in two words
+                    if (Mathf.Sin(a) < -0.2f && (k % 24) < 9 && (k % 3) != 2)
+                        Set(Mathf.RoundToInt(cx + Mathf.Cos(a) * rx * 0.9f), Mathf.RoundToInt(top + Mathf.Sin(a) * ry * 0.88f), letter);
+                }
+                // hole: bead lip, then the dark inside showing the inner wall on the far side
+                Ellipse(cx, top, rx * 0.58f, ry * 0.52f, Hx("#55556A"));
+                Ellipse(cx, top - 0.4f, rx * 0.55f, ry * 0.48f, Hx("#1E1E28"));
+                Ellipse(cx, top - 1.2f, rx * 0.52f, ry * 0.4f, Hx("#050508"));
+            }
+            // back stack (4 high) then the front one (3 high), plus one tyre lying on the floor in front
+            float[] stackX = { 50f, 26f };
+            int[] stackN = { 4, 3 };
+            float[] stackY = { FloorY + 5f, FloorY + 1f };
+            for (int st = 0; st < 2; st++)
+            {
+                float sx = stackX[st];
+                Ellipse(sx + 3, stackY[st] - 2.5f, 19, 6, new Color(0f, 0f, 0f, 0.45f));   // contact shadow
+                for (int i = 0; i < stackN[st]; i++)
+                {
+                    float jitter = ((i * 37 + st * 11) % 5 - 2f) * 0.7f;
+                    Tyre(sx + jitter, stackY[st] + i * 7f, 16f, 5.5f, 7f, i * 3 + st, i == stackN[st] - 1);
+                }
+            }
+            Ellipse(80, FloorY - 5f, 14, 4.2f, new Color(0f, 0f, 0f, 0.4f));
+            Tyre(78f, FloorY - 3f, 12.5f, 4.3f, 5f, 5, true);
 
             // Spotlight beams from the ceiling onto the turntable
             for (int beam = -1; beam <= 1; beam += 2)
