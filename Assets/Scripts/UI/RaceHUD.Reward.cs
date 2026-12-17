@@ -68,7 +68,7 @@ namespace DuskDrift
                 Color c = line.Highlight ? BannerGold : Cream;
                 float a = Mathf.Clamp01((t - appear) / 0.2f);
                 c.a = a;
-                Label(new Rect(x + 34f * s, ly + i * rowH, w - 150f * s, rowH), line.Label, rwLabel, c);
+                FitLabel(new Rect(x + 34f * s, ly + i * rowH, w - 68f * s - 90f * s, rowH), line.Label, rwLabel, c);
                 Label(new Rect(x + 34f * s, ly + i * rowH, w - 68f * s, rowH), "+" + line.Amount, rwAmount, c);
             }
 
@@ -87,11 +87,11 @@ namespace DuskDrift
                 if (reward.NextName != null)
                 {
                     float by = ty + 96f * s;
-                    Label(new Rect(x + 34f * s, by, w - 68f * s, 30f * s), "NEXT UNLOCK  " + reward.NextName, rwLabel, Cream);
+                    FitLabel(new Rect(x + 34f * s, by, w - 68f * s, 30f * s), "NEXT UNLOCK  " + reward.NextName, rwLabel, Cream);
                     UiKit.Inset(new Rect(x + 30f * s, by + 34f * s, w - 60f * s, 36f * s), k);
                     UiKit.Bar(new Rect(x + 40f * s, by + 41f * s, w - 80f * s, 22f * s), reward.NextProgress, BannerGold, k * 0.5f);
-                    Label(new Rect(x + 34f * s, by + 34f * s, w - 78f * s, 36f * s),
-                        reward.NextProgress >= 1f ? "READY - BUY IT IN THE GARAGE" : $"{reward.Wallet} / {reward.NextPrice}", rwAmount, Cream);
+                    FitLabel(new Rect(x + 34f * s, by + 34f * s, w - 78f * s, 36f * s),
+                        reward.NextProgress >= 1f ? "READY TO BUY!" : $"{reward.Wallet} / {reward.NextPrice}", rwAmount, Cream);
                 }
             }
         }
