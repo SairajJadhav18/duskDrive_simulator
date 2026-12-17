@@ -115,7 +115,7 @@ namespace DuskDrift
             if (cam != null)
             {
                 cam.orthographic = true;
-                cam.orthographicSize = 5f;
+                cam.orthographicSize = BaseSize;
                 cam.transform.position = new Vector3(0f, 0f, -10f);
                 cam.transform.rotation = Quaternion.identity;
                 cam.backgroundColor = ThemePalette.Hex("#141327");
@@ -222,7 +222,6 @@ namespace DuskDrift
                 float prev = spinT - dt / 0.9f;
                 float ePrev = prev < 1f ? 1f - Mathf.Pow(1f - Mathf.Max(0f, prev), 3f) : 1f;
                 angle += 360f * (e - ePrev);
-                scale = 1f - 0.12f * Mathf.Sin(Mathf.Clamp01(spinT) * Mathf.PI);
                 if (!swapped && spinT >= 0.35f) { BuildCar(ArtId); swapped = true; }
                 if (spinT >= 1f) spinT = -1f;
             }
@@ -234,6 +233,31 @@ namespace DuskDrift
             if (frames != null) carSr.sprite = frames[f];
             carRoot.localScale = new Vector3(scale, scale, 1f);
         }
+
+        /// <summary>
+        /// Each time the vehicle changes the camera pushes in on the turntable while the car whips round and
+        /// swaps, then eases back out: a quick zoom in, a slower zoom out.
+        /// </summary>
+        void LateUpdate() => ApplyZoom();
+
+        void ApplyZoom()
+        {
+            if (cam == null) return;
+            float z = 0f;
+            if (spinT >= 0f && spinT < 1f)
+            {
+                float t = spinT;
+                float u = t < ZoomPeak ? t / ZoomPeak : 1f - (t - ZoomPeak) / (1f - ZoomPeak);
+                z = u * u * (3f - 2f * u);
+            }
+            float size = BaseSize - ZoomAmount * z;
+            cam.orthographicSize = size;
+            // aim at the car, not the middle of the room, so the push-in lands on it
+            float focus = 1f - size / BaseSize;
+            cam.transform.position = new Vector3(0f, carRoot.localPosition.y * focus, -10f);
+        }
+
+        const float BaseSize = 5f, ZoomAmount = 0.95f, ZoomPeak = 0.35f;
 
         // ---------------- interface ----------------
 

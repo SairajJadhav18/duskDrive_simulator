@@ -29,7 +29,9 @@ namespace DuskDrift
         float wallSkim;
         public Racer Player { get; private set; }
 
-        public int TotalLaps = 3;
+        int laps = 3;
+        /// <summary>Laps to win. A point-to-point level is always a single run.</summary>
+        public int TotalLaps { get => Track.Open ? 1 : laps; set => laps = value; }
         public float LightsDelay = 0.8f, LightInterval = 0.8f;
         public Phase CurrentPhase { get; private set; }
         public float RaceTime { get; private set; }
@@ -75,6 +77,8 @@ namespace DuskDrift
                 {
                     float m = 0f;
                     for (int i = -60; i < 60; i++) m = Mathf.Max(m, Mathf.Abs(t.Curve[t.Wrap(s + i)]));
+                    for (int i = -80; i < 60 + 34; i += 4) if (t.IsTunnel(t.Wrap(s + i))) m += 100f;      // not inside a tunnel
+                    if (t.InJumpZone((s + 100) * RoadTrack.SegLen) || s + 100 >= N) m += 100f;          // nor on the jump
                     if (m < bestScore) { bestScore = m; best = s; }
                 }
                 if (best < 0) continue;
@@ -115,7 +119,7 @@ namespace DuskDrift
             {
                 float z = R01(rng, 0.06f, 0.97f) * L;
                 int lane = rng.Next(RoadTrack.Lanes);
-                if (ClosedAt(z, lane) || ClosedAt(z + 2000f, lane)) continue;
+                if (ClosedAt(z, lane) || ClosedAt(z + 2000f, lane) || t.InJumpZone(z)) continue;
                 AddHazard(HazardKind.Pothole, z, RoadTrack.LaneX(lane) + (Rr() - 0.5f) * 0.12f, 0);
             }
 
@@ -129,7 +133,7 @@ namespace DuskDrift
                     float z = (s + k * 2) * RoadTrack.SegLen;
                     float x = RoadTrack.LaneX(lane) + drift * k * 0.06f;
                     if (Mathf.Abs(x) > 0.85f) break;
-                    if (ClosedAt(z, RoadTrack.LaneOf(x))) break;
+                    if (ClosedAt(z, RoadTrack.LaneOf(x)) || t.InJumpZone(z)) break;
                     Pickups.Add(new Pickup { Kind = PickupKind.Coin, Z = z, X = x });
                 }
             }
@@ -138,14 +142,14 @@ namespace DuskDrift
                 for (int lane = 0; lane < RoadTrack.Lanes; lane++)
                 {
                     float z = s * RoadTrack.SegLen;
-                    if (!ClosedAt(z, lane)) Pickups.Add(new Pickup { Kind = PickupKind.ItemBox, Z = z, X = RoadTrack.LaneX(lane) });
+                    if (!ClosedAt(z, lane) && !t.InJumpZone(z)) Pickups.Add(new Pickup { Kind = PickupKind.ItemBox, Z = z, X = RoadTrack.LaneX(lane) });
                 }
             // --- Shield orbs: rare, one at a time ---
             for (int s = 400; s < N - 40; s += 650 + rng.Next(200))
             {
                 int lane = rng.Next(RoadTrack.Lanes);
                 float z = s * RoadTrack.SegLen;
-                if (!ClosedAt(z, lane)) Pickups.Add(new Pickup { Kind = PickupKind.ShieldOrb, Z = z, X = RoadTrack.LaneX(lane) });
+                if (!ClosedAt(z, lane) && !t.InJumpZone(z)) Pickups.Add(new Pickup { Kind = PickupKind.ShieldOrb, Z = z, X = RoadTrack.LaneX(lane) });
             }
 
             // --- Traffic: slow minivans and box trucks ---
@@ -163,6 +167,7 @@ namespace DuskDrift
                     LaneTimer = R01(rng, 3f, 12f)
                 };
                 c.Z = Mathf.Lerp(0.04f, 0.96f, (i + Rr() * 0.6f) / cars) * L;
+                if (t.InJumpZone(c.Z)) c.Z = 0.5f * L;
                 int lane = rng.Next(RoadTrack.Lanes);
                 for (int tries = 0; tries < 5 && ClosedAt(c.Z, lane); tries++) lane = rng.Next(RoadTrack.Lanes);
                 c.X = c.TargetX = RoadTrack.LaneX(lane);
@@ -328,6 +333,8 @@ namespace DuskDrift
             {
                 c.PlayerTouch += dt;
                 c.Spin = Mathf.MoveTowards(c.Spin, 0f, dt * 2f);
+                // Nobody parks on the ramp: traffic that reaches it reappears well back, out of sight
+                if (Track.InJumpZone(c.Z)) c.Z = Track.WrapZ(Track.Length * 0.08f);
                 // Follow slower traffic in the same lane, change lanes now and then, avoid road works
                 float want = c.CruiseSpeed;
                 foreach (var o in Traffic)
@@ -380,6 +387,7 @@ namespace DuskDrift
                 for (int j = i + 1; j < Racers.Count; j++)
                 {
                     var a = Racers[i]; var b = Racers[j];
+                    if (Mathf.Abs(a.Air - b.Air) > 150f) continue;     // one is flying over the other
                     float dz = Track.DeltaZ(a.Z, b.Z);                 // > 0: b is ahead of a
                     float lenSum = (a.Length + b.Length) * 0.5f;
                     float dx = b.X - a.X, wSum = a.HalfWidth + b.HalfWidth;
@@ -422,6 +430,7 @@ namespace DuskDrift
             foreach (var r in Racers)
                 foreach (var c in Traffic)
                 {
+                    if (r.Air > 150f) continue;
                     float dz = Track.DeltaZ(r.Z, c.Z);            // > 0: the van is ahead of the car
                     float lenSum = (r.Length + c.Length) * 0.5f;
                     float dx = c.X - r.X, wSum = r.HalfWidth + c.Width * 0.5f;
@@ -524,6 +533,7 @@ namespace DuskDrift
 
             foreach (var r in Racers)
             {
+                if (r.Air > 150f) continue;
                 foreach (var h in Hazards)
                 {
                     if (h.Down) continue;
@@ -634,6 +644,30 @@ namespace DuskDrift
             {
                 Kind = HazardKind.Oil, Z = Track.WrapZ(r.Z - r.Length), X = r.X, Width = 0.3f, Life = 25f, Owner = r
             });
+        }
+
+        // ---------------- the big jump ----------------
+
+        public void TookOff(Racer r)
+        {
+            if (r.IsPlayer) Shake = Mathf.Max(Shake, 0.25f);
+        }
+
+        public void Landed(Racer r, float impact, float airTime)
+        {
+            if (r.IsPlayer)
+            {
+                Shake = Mathf.Max(Shake, 0.35f + 0.5f * impact);
+                AddStyle("BIG AIR", Mathf.RoundToInt(airTime * 400f / 10f) * 10);
+            }
+            if (impact > 0.2f) r.RaiseImpact(impact * 0.8f);
+            if (Player != null && Mathf.Abs(Track.DeltaZ(Player.Z, r.Z)) < 14000f)
+                for (int i = 0; i < 14; i++)
+                {
+                    float side = i % 2 == 0 ? -1f : 1f;
+                    Emit(ParticleKind.Dust, r.Z, r.X + side * r.HalfWidth * R(0.6f, 1.1f), R(10f, 60f),
+                        r.Speed * R(0.2f, 0.5f), side * R(0.3f, 0.9f), R(200f, 900f), R(0.6f, 1.1f), R(120f, 240f));
+                }
         }
 
         // ---------------- particles ----------------
