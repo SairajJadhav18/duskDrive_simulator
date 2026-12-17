@@ -4,8 +4,9 @@ using UnityEngine;
 namespace DuskDrift
 {
     /// <summary>
-    /// Car select. The chosen car sits on a lit turntable, built as a stack of voxel slices so it can spin
-    /// through a full 360 degrees; changing car whips it round a full turn and swaps the model mid-spin.
+    /// Car select. The chosen car sits on a lit turntable as a flipbook of 72 pre-rendered angles, so it can
+    /// spin through a full 360 degrees; changing car whips it round a full turn and swaps the model mid-spin.
+    /// Each class offers three models (Q/E or the arrows under the car).
     /// Layout: back arrow, car name and class badge top-left, track picker under them, a big stat sheet on
     /// the right, car cards along the bottom and the SELECT button bottom-right.
     /// Keys: A/D or arrows change car, W/S change track, Enter or Space to race, Esc to go back.
@@ -13,25 +14,28 @@ namespace DuskDrift
     /// </summary>
     public class GarageScreen : MonoBehaviour
     {
-        public System.Action<CarModel, LevelId> Selected;
+        public System.Action<CarModel, string, LevelId> Selected;
         public System.Action Back;
         public bool CanGoBack;
 
         public CarModel Car { get; private set; } = CarModel.Racecar;
         public LevelId Level { get; private set; } = LevelId.Beach;
+        /// <summary>The chosen model (art id) for each class.</summary>
+        readonly string[] artIds = new string[CarSpec.Count];
+        public string ArtId => artIds[(int)Car];
 
-        const float Ppu = 10f;            // car slices: 10 voxels per world unit
-        const int CopiesPerLayer = 8;     // fill the gap between voxel layers at high resolutions
-        const float Squash = 0.5f;        // how flat the turntable is seen
+        const float CarWorldWidth = 6.4f;   // world width of one 6 m garage frame (the turntable is about 10 wide)
+        const float RestAngle = 140f;       // three-quarter front view
 
         Camera cam;
-        Transform root, stackRoot;
-        readonly List<SpriteRenderer> slices = new List<SpriteRenderer>();
+        Transform root, carRoot;
+        SpriteRenderer carSr, shadowSr;
+        Sprite[] frames;
         readonly List<Object> owned = new List<Object>();
         readonly List<Object> carOwned = new List<Object>();
-        readonly Texture2D[] icons = new Texture2D[CarSpec.Count];
-        float angle = 200f, spinT = -1f, dragLast;
-        CarModel shownCar;
+        readonly Dictionary<string, Texture2D> icons = new Dictionary<string, Texture2D>();
+        float angle = RestAngle, spinT = -1f, dragLast;
+        string shownArt;
         bool swapped, dragging;
         GUIStyle title, badge, statLabel, statNum, cardName, cardType, button, hint, trackStyle, blurb;
         float s = -1f;
@@ -62,25 +66,43 @@ namespace DuskDrift
             bg.sharedMaterial = Materials.Unlit;
             bg.sortingOrder = -50;
 
-            stackRoot = new GameObject("Turntable Car").transform;
-            stackRoot.SetParent(root, false);
-            stackRoot.localPosition = new Vector3(0f, (GarageArt.Turntable.y - GarageArt.H / 2f) / 18f + 0.15f, 0f);
-            stackRoot.localScale = new Vector3(1f, Squash, 1f);
+            carRoot = new GameObject("Turntable Car").transform;
+            carRoot.SetParent(root, false);
+            carRoot.localPosition = new Vector3(0f, (GarageArt.Turntable.y - GarageArt.H / 2f) / 18f + 0.2f, 0f);
+
+            // contact shadow under the car
+            var shadowCv = new PixelCanvas(32) { Wrap = false };
+            shadowCv.Ellipse(16, 16, 15f, 15f, 0, new Color(0f, 0f, 0f, 0.45f));
+            var shTex = shadowCv.ToTexture(false, true);
+            var shSp = Sprite.Create(shTex, new Rect(0, 0, 32, 32), new Vector2(0.5f, 0.5f), 32f);
+            owned.Add(shTex); owned.Add(shSp);
+            shadowSr = new GameObject("Shadow").AddComponent<SpriteRenderer>();
+            shadowSr.transform.SetParent(carRoot, false);
+            shadowSr.sprite = shSp;
+            shadowSr.sharedMaterial = Materials.Unlit;
+            shadowSr.sortingOrder = -1;
+
+            carSr = new GameObject("Car").AddComponent<SpriteRenderer>();
+            carSr.transform.SetParent(carRoot, false);
+            carSr.sharedMaterial = Materials.Unlit;
+            carSr.sortingOrder = 0;
 
             for (int i = 0; i < CarSpec.Count; i++)
             {
-                var spec = CarSpec.Get((CarModel)i);
-                icons[i] = CarModels.Build(spec.model, spec.bodyColor, spec.accentColor).RearView(32).ToTexture(false);
-                owned.Add(icons[i]);
+                var list = CarArtCatalog.ForClass((CarModel)i);
+                string saved = PlayerPrefs.GetString(PrefKey((CarModel)i), list[0]);
+                artIds[i] = CarArtCatalog.Resolve((CarModel)i, saved).Id;
             }
-            BuildCar(Car);
+            BuildCar(ArtId);
         }
+
+        static string PrefKey(CarModel m) => "DuskDrift.CarArt." + m;
 
         public void Show(bool canGoBack, CarModel car, LevelId level)
         {
             CanGoBack = canGoBack;
             Level = level;
-            if (car != Car) { Car = car; BuildCar(car); }
+            if (car != Car) { Car = car; BuildCar(ArtId); }
             root.gameObject.SetActive(true);
             enabled = true;
             if (cam != null)
@@ -100,51 +122,55 @@ namespace DuskDrift
 
         // ---------------- the spinning car ----------------
 
-        void BuildCar(CarModel model)
+        void BuildCar(string artId)
         {
-            foreach (var sr in slices) if (sr != null) Destroy(sr.gameObject);
-            slices.Clear();
             foreach (var o in carOwned) if (o != null) Destroy(o);
             carOwned.Clear();
 
-            var spec = CarSpec.Get(model);
-            var vc = CarModels.Build(model, spec.bodyColor, spec.accentColor);
-            int size = Mathf.Max(vc.W, vc.L) + 4;
-            int order = 0;
-            for (int z = 0; z < vc.H; z++)
+            var art = CarArtCatalog.Find(artId);
+            var sheet = CarSpriteBank.Get(artId + "_garage");
+            int px = CarArtCatalog.GaragePx, n = CarArtCatalog.GarageFrames, cols = CarArtCatalog.GarageCols;
+            frames = new Sprite[n];
+            if (sheet.Valid)
             {
-                if (!vc.SliceHasPixels(z)) continue;
-                var cv = vc.Slice(z, size);
-                var tex = cv.ToTexture(false);
-                var sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), Ppu);
-                carOwned.Add(tex); carOwned.Add(sp);
-                for (int k = 0; k < CopiesPerLayer; k++)
+                var tex = new Texture2D(sheet.W, sheet.H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                tex.SetPixels32(sheet.Px);
+                tex.Apply(false, true);
+                carOwned.Add(tex);
+                float ppu = px / CarWorldWidth;
+                for (int i = 0; i < n; i++)
                 {
-                    var sr = new GameObject($"Slice {z}.{k}").AddComponent<SpriteRenderer>();
-                    sr.transform.SetParent(stackRoot, false);
-                    float h = (z + k / (float)CopiesPerLayer) / Ppu;
-                    sr.transform.localPosition = new Vector3(0f, h / Squash, 0f);
-                    sr.sprite = sp;
-                    sr.sharedMaterial = Materials.Unlit;
-                    sr.sortingOrder = order++;
-                    if (k < CopiesPerLayer - 1) sr.color = new Color(0.86f, 0.86f, 0.9f);   // sides a touch darker than the tops
-                    slices.Add(sr);
+                    var r = new Rect((i % cols) * px, sheet.H - (i / cols + 1) * px, px, px);
+                    frames[i] = Sprite.Create(tex, r, new Vector2(0.5f, CarArtCatalog.GarageAnchor), ppu);
+                    carOwned.Add(frames[i]);
                 }
             }
-            // contact shadow
-            var shadowCv = new PixelCanvas(32) { Wrap = false };
-            shadowCv.Ellipse(16, 16, 15f, 15f, 0, new Color(0f, 0f, 0f, 0.5f));
-            var shTex = shadowCv.ToTexture(false, true);
-            var shSp = Sprite.Create(shTex, new Rect(0, 0, 32, 32), new Vector2(0.5f, 0.5f), 32f / (vc.L / Ppu * 1.1f));
-            carOwned.Add(shTex); carOwned.Add(shSp);
-            var shadow = new GameObject("Shadow").AddComponent<SpriteRenderer>();
-            shadow.transform.SetParent(stackRoot, false);
-            shadow.sprite = shSp;
-            shadow.sharedMaterial = Materials.Unlit;
-            shadow.sortingOrder = -1;
-            shadow.transform.localScale = new Vector3(vc.W / (float)vc.L * 1.3f, 1f, 1f);
-            slices.Add(shadow);
-            shownCar = model;
+            float perM = CarWorldWidth / CarArtCatalog.GarageMeters;
+            float len = (art != null ? art.Length : 4.8f) * perM;
+            shadowSr.transform.localScale = new Vector3(len * 1.1f, len * 0.42f, 1f);
+            shownArt = artId;
+        }
+
+        Texture2D Icon(string artId)
+        {
+            if (icons.TryGetValue(artId, out var t)) return t;
+            var sheet = CarSpriteBank.Get(artId + "_garage");
+            int frame = Mathf.RoundToInt(RestAngle / 5f) % CarArtCatalog.GarageFrames;
+            var px = CarSpriteBank.Frame(sheet, frame % CarArtCatalog.GarageCols, frame / CarArtCatalog.GarageCols, CarArtCatalog.GaragePx);
+            t = CarSpriteBank.ToTexture(px, CarArtCatalog.GaragePx);
+            owned.Add(t);
+            icons[artId] = t;
+            return t;
+        }
+
+        void ChangeModel(int dir)
+        {
+            var list = CarArtCatalog.ForClass(Car);
+            int i = System.Array.IndexOf(list, ArtId);
+            artIds[(int)Car] = list[((i < 0 ? 0 : i) + dir + list.Length) % list.Length];
+            PlayerPrefs.SetString(PrefKey(Car), ArtId);
+            spinT = 0f;
+            swapped = false;
         }
 
         void ChangeCar(int dir)
@@ -174,7 +200,9 @@ namespace DuskDrift
             if (v != 0) ChangeLevel(v);
             int hot = GameInput.LevelHotkey();
             if (hot >= 0) Level = (LevelId)hot;
-            if (GameInput.ConfirmPressed()) { Selected?.Invoke(Car, Level); return; }
+            if (GameInput.ModelPrevPressed()) ChangeModel(-1);
+            if (GameInput.ModelNextPressed()) ChangeModel(1);
+            if (GameInput.ConfirmPressed()) { Selected?.Invoke(Car, ArtId, Level); return; }
             if (GameInput.BackPressed() && CanGoBack) { Back?.Invoke(); return; }
 
             // The 360 whip when the car changes, otherwise a slow showroom spin (or the mouse)
@@ -187,16 +215,16 @@ namespace DuskDrift
                 float ePrev = prev < 1f ? 1f - Mathf.Pow(1f - Mathf.Max(0f, prev), 3f) : 1f;
                 angle += 360f * (e - ePrev);
                 scale = 1f - 0.12f * Mathf.Sin(Mathf.Clamp01(spinT) * Mathf.PI);
-                if (!swapped && spinT >= 0.35f) { BuildCar(Car); swapped = true; }
+                if (!swapped && spinT >= 0.35f) { BuildCar(ArtId); swapped = true; }
                 if (spinT >= 1f) spinT = -1f;
             }
             else if (!dragging) angle += 22f * dt;
 
-            if (Car != shownCar && spinT < 0f) BuildCar(Car);
+            if (ArtId != shownArt && spinT < 0f) BuildCar(ArtId);
 
-            var q = Quaternion.Euler(0f, 0f, angle);
-            foreach (var sr in slices) if (sr != null) sr.transform.localRotation = q;
-            stackRoot.localScale = new Vector3(scale, Squash * scale, 1f);
+            int f = Mathf.RoundToInt(Mathf.Repeat(angle, 360f) / 5f) % CarArtCatalog.GarageFrames;
+            if (frames != null) carSr.sprite = frames[f];
+            carRoot.localScale = new Vector3(scale, scale, 1f);
         }
 
         // ---------------- interface ----------------
@@ -258,7 +286,7 @@ namespace DuskDrift
             // Drag the car round
             var carArea = new Rect(W * 0.2f, H * 0.3f, W * 0.45f, H * 0.5f);
             if (e.type == EventType.MouseDown && e.button == 0 && carArea.Contains(e.mousePosition)) { dragging = true; dragLast = e.mousePosition.x; }
-            if (e.type == EventType.MouseDrag && dragging) { angle -= (e.mousePosition.x - dragLast) * 0.5f; dragLast = e.mousePosition.x; }
+            if (e.type == EventType.MouseDrag && dragging) { angle += (e.mousePosition.x - dragLast) * 0.5f; dragLast = e.mousePosition.x; }
             if (e.type == EventType.MouseUp) dragging = false;
 
             // ---- top left: back arrow, name, class badge, track picker ----
@@ -272,6 +300,7 @@ namespace DuskDrift
                 x0 += 88f * s;
             }
             Label(new Rect(x0, y0, 900f * s, 100f * s), spec.name, title, Ink);
+            var art = CarArtCatalog.Find(ArtId);
             var badgeRect = new Rect(x0 + 4f * s, y0 + 104f * s, 260f * s, 40f * s);
             Box(badgeRect, Accent);
             var old = badge.normal.textColor; badge.normal.textColor = ThemePalette.Hex("#1B1530");
@@ -290,6 +319,20 @@ namespace DuskDrift
             Label(new Rect(x0 + 4f * s, left.yMax + 6f * s, 520f * s, 30f * s), $"{(int)Level + 1}/3  ·  {TrackBlurb[(int)Level]}", cardType, new Color(1f, 1f, 1f, 0.75f));
             if (Clicked(left)) ChangeLevel(-1);
             if (Clicked(right)) ChangeLevel(1);
+
+            // ---- under the car: model picker ----
+            var models = CarArtCatalog.ForClass(Car);
+            int mi = System.Array.IndexOf(models, ArtId);
+            float mw = 560f * s, mx = W * 0.5f - mw * 0.5f, my = H * 0.77f;
+            var mLeft = new Rect(mx, my, 48f * s, 52f * s);
+            var mRight = new Rect(mx + mw - 48f * s, my, 48f * s, 52f * s);
+            Box(new Rect(mx, my, mw, 52f * s), PanelCol);
+            Label(mLeft, "<", button, Accent);
+            Label(mRight, ">", button, Accent);
+            var mid = new GUIStyle(trackStyle) { alignment = TextAnchor.MiddleCenter };
+            Label(new Rect(mLeft.xMax, my, mw - 96f * s, 52f * s), art != null ? $"{art.DisplayName}  ·  {art.Body}  {mi + 1}/{models.Length}" : "", mid, Ink);
+            if (Clicked(mLeft)) ChangeModel(-1);
+            if (Clicked(mRight)) ChangeModel(1);
 
             // ---- right: stat sheet ----
             float pw = 470f * s, px = W - pw - 48f * s, py = 110f * s, rowH = 116f * s;
@@ -319,7 +362,7 @@ namespace DuskDrift
                 bool sel = (int)Car == i;
                 if (sel) Box(new Rect(r.x - 4f * s, r.y - 4f * s, r.width + 8f * s, r.height + 8f * s), Accent);
                 Box(r, sel ? new Color(0.12f, 0.10f, 0.24f, 0.95f) : PanelCol);
-                GUI.DrawTexture(new Rect(r.x + 12f * s, r.y + 14f * s, 120f * s, 120f * s), icons[i]);
+                GUI.DrawTextureWithTexCoords(new Rect(r.x + 6f * s, r.y + 15f * s, 128f * s, 120f * s), Icon(artIds[i]), new Rect(0.18f, 0.12f, 0.64f, 0.6f));
                 Label(new Rect(r.x + 140f * s, r.y + 30f * s, 160f * s, 30f * s), cs.name, cardName, sel ? Accent : Ink);
                 Label(new Rect(r.x + 140f * s, r.y + 64f * s, 160f * s, 30f * s), cs.type, cardType, new Color(1f, 1f, 1f, 0.75f));
                 Label(new Rect(r.x + 140f * s, r.y + 94f * s, 160f * s, 30f * s), $"TOP {Mathf.RoundToInt(cs.TopSpeed * 0.024f)} km/h", cardType, new Color(1f, 1f, 1f, 0.75f));
@@ -332,10 +375,10 @@ namespace DuskDrift
             Box(sel2, new Color(Accent.r * pulse, Accent.g * pulse, Accent.b * pulse));
             old = button.normal.textColor; button.normal.textColor = ThemePalette.Hex("#1B1530");
             GUI.Label(sel2, "SELECT  >", button); button.normal.textColor = old;
-            if (Clicked(sel2)) { Selected?.Invoke(Car, Level); return; }
+            if (Clicked(sel2)) { Selected?.Invoke(Car, ArtId, Level); return; }
 
             Label(new Rect(0, H - 34f * s, W, 30f * s),
-                "A/D or click a card: change car  ·  W/S: change track  ·  drag: turn the car  ·  ENTER: race" + (CanGoBack ? "  ·  ESC: back" : ""),
+                "A/D or click a card: change car  ·  Q/E: change model  ·  W/S: change track  ·  drag: turn the car  ·  ENTER: race" + (CanGoBack ? "  ·  ESC: back" : ""),
                 hint, new Color(1f, 1f, 1f, 0.7f));
         }
 

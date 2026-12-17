@@ -44,7 +44,6 @@ namespace DuskDrift
         public float Width => model == CarModel.Truck ? 0.40f : (model == CarModel.DuneBuggy ? 0.36f : 0.34f);
         /// <summary>How hard potholes hit (1 = full).</summary>
         public float BumpFeel => model == CarModel.Racecar ? 1f : (model == CarModel.DuneBuggy ? 0.3f : 0.45f);
-        public Color bodyColor, accentColor;
 
         public static CarSpec Get(CarModel m)
         {
@@ -57,8 +56,7 @@ namespace DuskDrift
                         blurb = "Light and bouncy. Barely slows down on grass and sand, and loves cutting corners.",
                         maxSpeed = 17.6f, acceleration = 22f, brakeForce = 24f, grip = 0.88f, driftGrip = 0.97f,
                         turnSpeed = 215f, mass = 0.8f, offRoadSpeedMultiplier = 0.85f,
-                        colliderSize = new Vector2(1.15f, 1.65f), wheelHalfWidth = 0.62f, rearAxleY = -0.5f, tailY = -0.95f,
-                        bodyColor = ThemePalette.Hex("#4CC9F0"), accentColor = ThemePalette.Hex("#FFD166")
+                        colliderSize = new Vector2(1.15f, 1.65f), wheelHalfWidth = 0.62f, rearAxleY = -0.5f, tailY = -0.95f
                     };
                 case CarModel.Truck:
                     return new CarSpec
@@ -67,8 +65,7 @@ namespace DuskDrift
                         blurb = "Huge torque and a lot of mass. Slow to turn, but it shoves rivals aside and shrugs off walls.",
                         maxSpeed = 16.8f, acceleration = 27f, brakeForce = 20f, grip = 0.93f, driftGrip = 0.98f,
                         turnSpeed = 160f, mass = 2.0f, offRoadSpeedMultiplier = 0.75f,
-                        colliderSize = new Vector2(1.15f, 2.3f), wheelHalfWidth = 0.55f, rearAxleY = -0.62f, tailY = -1.25f,
-                        bodyColor = ThemePalette.Hex("#EF476F"), accentColor = ThemePalette.Hex("#FFF1E0")
+                        colliderSize = new Vector2(1.15f, 2.3f), wheelHalfWidth = 0.55f, rearAxleY = -0.62f, tailY = -1.25f
                     };
                 default:
                     return new CarSpec
@@ -77,8 +74,7 @@ namespace DuskDrift
                         blurb = "Fast and sharp on tarmac. Brakes hard and grips well, but hates the grass.",
                         maxSpeed = 19f, acceleration = 25f, brakeForce = 32f, grip = 0.84f, driftGrip = 0.975f,
                         turnSpeed = 195f, mass = 1.0f, offRoadSpeedMultiplier = 0.5f,
-                        colliderSize = new Vector2(0.95f, 1.7f), wheelHalfWidth = 0.5f, rearAxleY = -0.5f, tailY = -1.0f,
-                        bodyColor = ThemePalette.Hex("#FF8C42"), accentColor = ThemePalette.Hex("#FFFFFF")
+                        colliderSize = new Vector2(0.95f, 1.7f), wheelHalfWidth = 0.5f, rearAxleY = -0.5f, tailY = -1.0f
                     };
             }
         }

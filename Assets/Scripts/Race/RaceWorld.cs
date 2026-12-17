@@ -155,7 +155,7 @@ namespace DuskDrift
                     Kind = truck ? TrafficKind.BoxTruck : TrafficKind.Minivan,
                     Variant = rng.Next(4),
                     Width = truck ? 0.42f : 0.36f,
-                    Length = truck ? 950f : 560f,
+                    Length = truck ? 950f : 680f,
                     CruiseSpeed = CarSpec.ReferenceSpeed * (truck ? R01(rng, 0.30f, 0.40f) : R01(rng, 0.40f, 0.52f)),
                     LaneTimer = R01(rng, 3f, 12f)
                 };

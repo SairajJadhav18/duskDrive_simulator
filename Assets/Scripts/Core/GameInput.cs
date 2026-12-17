@@ -256,5 +256,27 @@ namespace DuskDrift
             return Input.GetKeyDown(KeyCode.G);
 #endif
         }
+
+        /// <summary>Q in the garage: previous model of the chosen class; left shoulder on a gamepad.</summary>
+        public static bool ModelPrevPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var g = Gamepad.current;
+            return KeyDown(Key.Q) || (g != null && g.leftShoulder.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.Q);
+#endif
+        }
+
+        /// <summary>E in the garage: next model of the chosen class; right shoulder on a gamepad.</summary>
+        public static bool ModelNextPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var g = Gamepad.current;
+            return KeyDown(Key.E) || (g != null && g.rightShoulder.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.E);
+#endif
+        }
     }
 }

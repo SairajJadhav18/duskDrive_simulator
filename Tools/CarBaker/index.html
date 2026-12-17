@@ -1,0 +1,51 @@
+<!doctype html><html><body style="margin:0;background:transparent">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const renderer = new THREE.WebGLRenderer({antialias:false, alpha:true, preserveDrawingBuffer:true});
+renderer.setClearColor(0x000000, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const loader = new GLTFLoader();
+window.renderCar = async (url, views, size, metersAcross, anchorFromBottom) => {
+  const gltf = await loader.loadAsync(url);
+  const scene = new THREE.Scene();
+  const root = gltf.scene;
+  root.traverse(o => {
+    if (o.isMesh) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) { if (m.map) { m.map.magFilter = THREE.NearestFilter; m.map.minFilter = THREE.NearestFilter; m.map.needsUpdate = true; } m.flatShading = true; m.needsUpdate = true; }
+    }
+  });
+  scene.add(root);
+  scene.add(new THREE.HemisphereLight(0xfff4e6, 0x5a4a6a, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(2.5, 6, -4); scene.add(sun);
+  const fill = new THREE.DirectionalLight(0xbfd8ff, 0.7); fill.position.set(-4, 2, 3); scene.add(fill);
+  renderer.setSize(size, size);
+  const half = metersAcross / 2;
+  const out = [];
+  for (const v of views) {
+    const yaw = v.yaw * Math.PI / 180, pitch = v.pitch * Math.PI / 180;
+    // anchor: ground centre appears anchorFromBottom of the way up the frame
+    const cam = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, 100);
+    const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)); // view direction
+    cam.position.copy(dir.clone().multiplyScalar(-30));
+    cam.up.set(0,1,0);
+    cam.lookAt(0,0,0);
+    // shift so the ground centre sits at anchorFromBottom
+    const shift = (0.5 - anchorFromBottom) * metersAcross;
+    cam.updateMatrixWorld();
+    const upv = new THREE.Vector3(); cam.getWorldDirection(new THREE.Vector3());
+    upv.set(0,1,0).applyQuaternion(cam.quaternion);
+    cam.position.add(upv.multiplyScalar(shift));
+    cam.updateProjectionMatrix();
+    renderer.render(scene, cam);
+    out.push(renderer.domElement.toDataURL('image/png'));
+  }
+  // body width in metres for scale
+  const box = new THREE.Box3().setFromObject(root);
+  return { frames: out, size: [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z] };
+};
+window.ready = true;
+</script></body></html>

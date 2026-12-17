@@ -28,6 +28,7 @@ namespace DuskDrift
         RaceHUD hud;
         GameObject raceRoot;
         CarModel car = CarModel.Racecar;
+        string carArt;
         LevelId level = LevelId.Beach;
         bool inGarage, paused;
         int shownAt = -1;
@@ -46,7 +47,7 @@ namespace DuskDrift
 
             garage = new GameObject("Garage Screen").AddComponent<GarageScreen>();
             garage.Init(cam);
-            garage.Selected = (c, l) => { car = c; level = l; BuildRace(); };
+            garage.Selected = (c, a, l) => { car = c; carArt = a; level = l; BuildRace(); };
             garage.Back = () => { if (world != null) ShowRace(); };
             ShowGarage();
         }
@@ -86,12 +87,17 @@ namespace DuskDrift
             for (int i = 0; i < rivals; i++)
             {
                 var model = (CarModel)(i % CarSpec.Count);
+                // Rivals drive the other models of their class, so nobody looks like the player
+                var pool = CarArtCatalog.ForClass(model);
+                string artId = pool[(i / CarSpec.Count + 1) % pool.Length];
+                if (artId == carArt) artId = pool[(i / CarSpec.Count + 2) % pool.Length];
                 float skill = rivals <= 1 ? aiSkillRange.y : Mathf.Lerp(aiSkillRange.y, aiSkillRange.x, i / (float)(rivals - 1));
                 var ai = new AIDriver(skill, levelSeed * 13 + i);
                 var r = new Racer
                 {
                     Name = RivalNames[i % RivalNames.Length],
                     Spec = CarSpec.Get(model),
+                    ArtId = artId,
                     Color = colors[1 + i % (colors.Length - 1)],
                     Input = ai, Autopilot = ai
                 };
@@ -100,7 +106,7 @@ namespace DuskDrift
             var playerSpec = CarSpec.Get(car);
             var player = new Racer
             {
-                Name = playerName, IsPlayer = true, Spec = playerSpec, Color = playerSpec.bodyColor,
+                Name = playerName, IsPlayer = true, Spec = playerSpec, ArtId = carArt, Color = ThemePalette.Hex("#FFD166"),
                 Input = new PlayerDriver(),
                 Autopilot = new AIDriver(0.95f, 999) { RubberBand = false }
             };

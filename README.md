@@ -1,6 +1,6 @@
 # Dusk Drift (working title)
 
-A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "road projection" trick) and chunky pixel art. Everything is generated from code: the road, the scenery, the cars (built from tiny voxel models), the garage and the HUD. Open an empty scene, add one component, press Play.
+A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "road projection" trick) and chunky pixel art. Almost everything is generated from code: the road, the scenery, the garage and the HUD. The cars are low-poly 3D models pre-rendered into pixel-art rotation sprites (see Credits). Open an empty scene, add one component, press Play.
 
 ## The hook
 
@@ -8,7 +8,7 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 
 ## What's in it
 
-- **Garage**: pick a racecar, dune buggy or monster truck on a lit turntable. The car spins a full 360° when you change it, and you can drag it round with the mouse. Stats sheet on the right (speed, braking, traction, power, weight), car cards along the bottom, track picker under the name.
+- **Garage**: pick a racecar, dune buggy or monster truck on a lit turntable, with three models per class. The car spins a full 360° when you change it, and you can drag it round with the mouse. Stats sheet on the right (speed, braking, traction, power, weight), car cards along the bottom, track picker under the name.
 - **Three tracks**: Sunset Beach, Golden Dunes and Endless Castle (an original lantern-lit castle at night), each with its own sky, sun or moon, scrolling horizon layers, roadside scenery, hills and bends.
 - **Five-lane road** with bend warning signs, a start gantry, barriers and fog.
 - **Obstacles**: slow minivans and box trucks that change lanes, potholes that jolt you (the buggy and truck shrug them off better), and road-works zones that close one or two lanes with signs, barriers and cones.
@@ -33,7 +33,7 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 | Garage | G | Y |
 | Change track | 1 2 3 or Tab | D-pad |
 
-Garage: A/D or click a card to change car, W/S to change track, drag the car to turn it, Enter to race, Esc to go back.
+Garage: A/D or click a card to change car, Q/E or the arrows under the car to change model, W/S to change track, drag the car to turn it, Enter to race, Esc to go back.
 
 ## Setup (about 2 minutes)
 
@@ -77,9 +77,18 @@ The race is plain C# (`Race/*`, `Chase/RoadTrack`, `Chase/RoadView`, `Chase/Race
 | `Chase/RaceRenderer` | Sky, sun, horizon layers, road mesh, camera shake |
 | `Chase/SpriteAtlas` | Packs all pixel art into one texture |
 | `Garage/GarageScreen`, `Garage/GarageArt` | Car select and the garage backdrop |
+| `Art/CarArt`, `Art/CarArtCatalog` | Baked car sprites: loading, frame lookup, the model list (the catalog is generated) |
 | `Levels/LevelTheme` | The three tracks |
 | `Art/*` | Pixel-art generators: billboards, horizon layers, voxel cars, pickups and hazards |
 | `UI/RaceHUD` | The race HUD |
+
+## Car sprites
+
+The cars live in `Assets/Resources/Cars` as PNG sheets with a `.bytes` extension, so the game can read their pixels at runtime. Race sheets hold 12 angles (straight, steering, drifting and spin-outs); garage sheets hold 72 angles, one every 5°, for the turntable. To re-bake them, see `Tools/CarBaker/bake.py` (three.js in headless Chromium, then a Python pixel-art pass).
+
+## Credits
+
+- Cars: [Rally Cars Low Poly 3D Models](https://github.com/kayquer/rally-cars-low-poly-3d-models) by Kayque Rotondo, CC0 1.0 (public domain).
 
 ## Next steps
 

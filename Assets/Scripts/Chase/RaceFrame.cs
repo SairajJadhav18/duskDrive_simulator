@@ -20,7 +20,7 @@ namespace DuskDrift
         public readonly QuadBuffer Q = new QuadBuffer();
         public readonly RoadView View;
         public readonly RaceWorld World;
-        public readonly SpriteAtlas Atlas = new SpriteAtlas(1024);
+        public readonly SpriteAtlas Atlas = new SpriteAtlas(2048);
         public readonly List<NameTag> Tags = new List<NameTag>();
         public float[] LayerOffset;
         public float CameraX;
@@ -29,11 +29,11 @@ namespace DuskDrift
 
         readonly Billboard[] kit;
         readonly int[] kitIds;
-        readonly Dictionary<Racer, int> carIds = new Dictionary<Racer, int>();
-        readonly Dictionary<Racer, float> carRatio = new Dictionary<Racer, float>();
-        int[] vanIds, truckIds;
+        readonly Dictionary<string, int[]> carFrames = new Dictionary<string, int[]>();   // art id -> atlas id per race yaw
+        readonly Dictionary<Racer, CarArt> racerArt = new Dictionary<Racer, CarArt>();
+        CarArt[] smallArt, bigArt;
+        int[] smallIds, bigIds;
         int coinId, boxId, orbId, oilId, potholeId, coneId, barrierL, barrierR, smokeId, sparkId, flameId, bubbleId;
-        const float VanRatio = 32f / 26f, TruckRatio = 40f / 30f;
 
         struct Spr
         {
@@ -61,19 +61,29 @@ namespace DuskDrift
             kitIds = new int[kit.Length];
             for (int i = 0; i < kit.Length; i++) kitIds[i] = kit[i] != null ? Atlas.Add(kit[i].canvas) : -1;
 
+            int px = CarArtCatalog.RacePx;
             foreach (var r in world.Racers)
             {
-                var model = CarModels.Build(r.Spec.model, r.Color, r.Spec.accentColor);
-                carIds[r] = Atlas.Add(model.RearView(32));
-                carRatio[r] = 32f / model.W;
+                var art = CarArtCatalog.Resolve(r.Spec.model, r.ArtId);
+                racerArt[r] = art;
+                if (carFrames.ContainsKey(art.Id)) continue;
+                var ids = new int[CarArtCatalog.RaceYaws.Length];
+                for (int f = 0; f < ids.Length; f++) ids[f] = Atlas.Add(CarSpriteBank.RaceFrame(art.Id, f), px, px);
+                carFrames[art.Id] = ids;
             }
-            Color[] vanCols = { ThemePalette.Hex("#E8E4DA"), ThemePalette.Hex("#6C8EBF"), ThemePalette.Hex("#C9A66B"), ThemePalette.Hex("#8E9AAF") };
-            Color[] boxCols = { ThemePalette.Hex("#F2F0EA"), ThemePalette.Hex("#F4A259"), ThemePalette.Hex("#5B8E7D"), ThemePalette.Hex("#BC4B51") };
-            vanIds = new int[4]; truckIds = new int[4];
-            for (int i = 0; i < 4; i++)
+            smallArt = new CarArt[CarArtCatalog.SmallTraffic.Length];
+            smallIds = new int[smallArt.Length];
+            for (int i = 0; i < smallArt.Length; i++)
             {
-                vanIds[i] = Atlas.Add(CarModels.Minivan(vanCols[i]).RearView(32));
-                truckIds[i] = Atlas.Add(CarModels.BoxTruck(boxCols[i], vanCols[(i + 1) % 4]).RearView(40));
+                smallArt[i] = CarArtCatalog.Find(CarArtCatalog.SmallTraffic[i]);
+                smallIds[i] = Atlas.Add(CarSpriteBank.RaceFrame(smallArt[i].Id, 0), px, px);
+            }
+            bigArt = new CarArt[CarArtCatalog.BigTraffic.Length];
+            bigIds = new int[bigArt.Length];
+            for (int i = 0; i < bigArt.Length; i++)
+            {
+                bigArt[i] = CarArtCatalog.Find(CarArtCatalog.BigTraffic[i]);
+                bigIds[i] = Atlas.Add(CarSpriteBank.RaceFrame(bigArt[i].Id, 0), px, px);
             }
             var rng = new System.Random(11);
             coinId = Atlas.Add(PickupSprites.Coin());
@@ -159,7 +169,7 @@ namespace DuskDrift
         }
 
         /// <summary>A standing sprite with its bottom centre at (z, x), raised by height world units.</summary>
-        bool Stand(int id, float z, float x, float worldWidth, float height, Color tint, float skew = 0f, bool flipX = false, float squashY = 1f, float rot = 0f)
+        bool Stand(int id, float z, float x, float worldWidth, float height, Color tint, float skew = 0f, bool flipX = false, float squashY = 1f, float rot = 0f, float sink = 0f)
         {
             if (id < 0) return false;
             if (!View.Place(z, x, out float sx, out float sy, out float sc, out int slot, out float clip)) return false;
@@ -168,11 +178,12 @@ namespace DuskDrift
             if (wdt < 0.01f || wdt > 40f) return false;
             float h = wdt * squashY;
             sy += height * sc * k;
+            clip -= sink * sc * k;   // a sprite whose ground point sits above its bottom edge may hang below the crest by that much
             if (sy + h <= clip) return false;
             var uv = Atlas.UV(id);
             if (flipX) { float t = uv.x; uv.x = uv.z; uv.z = t; }
             float y0 = sy;
-            if (rot == 0f && sy < clip && height <= 0f)
+            if (rot == 0f && sy < clip && height <= sink)
             {
                 uv.y += (clip - sy) / h * (uv.w - uv.y);
                 y0 = clip;
@@ -307,11 +318,17 @@ namespace DuskDrift
             {
                 if (Dist(c.Z) > range) continue;
                 bool truck = c.Kind == TrafficKind.BoxTruck;
-                float wdt = c.Width * RoadTrack.HalfWidth * (truck ? TruckRatio : VanRatio);
+                int nv = truck ? bigArt.Length : smallArt.Length, v = ((c.Variant % nv) + nv) % nv;
+                var art = truck ? bigArt[v] : smallArt[v];
+                float perM = c.Width * RoadTrack.HalfWidth / art.Width;
+                float wdt = CarArtCatalog.RaceMeters * perM;
                 float wob = c.Spin > 0f ? Mathf.Sin(time * 30f) * 0.08f * c.Spin : 0f;
-                Stand(truck ? truckIds[c.Variant] : vanIds[c.Variant], c.Z - c.Length * 0.5f, c.X, wdt, 0f, Color.white, wob);
+                Stand(truck ? bigIds[v] : smallIds[v], CarZ(c.Z, c.Length), c.X, wdt, -CarArtCatalog.RaceAnchor * wdt, Color.white, wob, false, 1f, 0f, CarArtCatalog.RaceAnchor * wdt);
             }
         }
+
+        /// <summary>The baked sprites are anchored at the car's centre, so stand them a little behind it (the camera sees the tail first).</summary>
+        static float CarZ(float z, float length) => z - length * 0.25f;
 
         void Racers()
         {
@@ -320,20 +337,18 @@ namespace DuskDrift
             {
                 float d = Dist(r.Z);
                 if (d > range) continue;
-                float wdt = r.Spec.Width * RoadTrack.HalfWidth * carRatio[r];
+                var art = racerArt[r];
+                float bodyW = r.Spec.Width * RoadTrack.HalfWidth;
+                float wdt = CarArtCatalog.RaceMeters * bodyW / art.Width;
                 float bounce = r.BumpTime > 0f ? Mathf.Abs(Mathf.Sin(r.BumpTime * 25f)) * 90f * r.BumpTime : 0f;
-                float skew = -r.Lean * 0.06f;
-                bool flip = false;
-                if (r.SpinTime > 0f)
-                {
-                    float a = r.SpinAngle * Mathf.Deg2Rad;
-                    skew = Mathf.Sin(a) * 0.25f;
-                    flip = Mathf.Cos(a) < 0f;
-                }
+                // Steering and drifting turn the nose; a spin-out runs through every frame
+                float yaw = r.SpinTime > 0f ? r.SpinAngle : r.Lean * 22f + (r.Drifting ? r.DriftDir * 14f : 0f);
+                int id = carFrames[art.Id][CarArtCatalog.RaceFrame(yaw)];
                 Color tint = r.HitFlash > 0f ? new Color(1f, 0.75f, 0.75f) : Color.white;
-                float z = r.Z - r.Length * 0.5f;
-                if (!Stand(carIds[r], z, r.X, wdt, bounce, tint, skew, flip)) continue;
-                float carTop = lastY, carX = lastX, carW = lastW;
+                float z = CarZ(r.Z, r.Length);
+                if (!Stand(id, z, r.X, wdt, bounce - CarArtCatalog.RaceAnchor * wdt, tint, 0f, false, 1f, 0f, CarArtCatalog.RaceAnchor * wdt)) continue;
+                float carX = lastX, carW = lastW, carTop = lastY - carW * (1f - CarArtCatalog.RaceAnchor) + carW * (art.Height / CarArtCatalog.RaceMeters) * 1.25f;
+                z = r.Z - r.Length * 0.5f;
 
                 if (r.IsBoosting)
                     for (int s = -1; s <= 1; s += 2)
@@ -345,10 +360,10 @@ namespace DuskDrift
                 {
                     float pulse = 0.75f + 0.25f * Mathf.Sin(time * 10f);
                     float fade = r.ShieldTime < 1f ? (Mathf.Repeat(time * 8f, 1f) < 0.5f ? 0.3f : 1f) : 1f;
-                    Stand(bubbleId, z - 30f, r.X, wdt * 1.35f, -20f, new Color(1f, 1f, 1f, pulse * fade));
+                    Stand(bubbleId, z - 30f, r.X, bodyW * 1.7f, -20f, new Color(1f, 1f, 1f, pulse * fade));
                 }
                 if (!r.IsPlayer && d < 80 * RoadTrack.SegLen)
-                    Tags.Add(new NameTag { racer = r, x = carX, y = carTop + carW * 0.15f, alpha = Mathf.Clamp01(1.4f - d / (60f * RoadTrack.SegLen)) });
+                    Tags.Add(new NameTag { racer = r, x = carX, y = carTop + carW * 0.05f, alpha = Mathf.Clamp01(1.4f - d / (60f * RoadTrack.SegLen)) });
             }
         }
 

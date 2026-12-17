@@ -11,6 +11,8 @@ namespace DuskDrift
     public class Racer
     {
         public string Name;
+        /// <summary>Which baked car sprite to draw (see CarArtCatalog). Unknown ids fall back to the class default.</summary>
+        public string ArtId;
         public Color Color;
         public bool IsPlayer;
         public CarSpec Spec;
