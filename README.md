@@ -8,8 +8,10 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 
 ## What's in it
 
-- **Garage**: pick a racecar, dune buggy or monster truck on a lit turntable, with three models per class. The car spins a full 360° when you change it, and you can drag it round with the mouse. Stats sheet on the right (speed, braking, traction, power, weight), car cards along the bottom, track picker under the name.
+- **Garage**: pick a racecar, dune buggy or monster truck on a lit turntable, with three models per class. The car spins a full 360° when you change it, and you can drag it round with the mouse. A workbench stands beside the tyre stacks, and the camera pushes in and eases back out each time you change vehicle. Stats sheet on the right (speed, braking, traction, power, weight), car cards along the bottom, track picker under the name.
 - **Three tracks**: Sunset Beach, Golden Dunes and Endless Castle (an original lantern-lit castle at night), each with its own sky, sun or moon, scrolling horizon layers, roadside scenery, hills and bends.
+- **Tunnels**: Golden Dunes has two rock tunnels and Endless Castle a gatehouse tunnel. Inside, the road is lit by ceiling lamps and wall strips, with a stepped stone portal at the mouth.
+- **Endless Castle is a point-to-point run**, not a loop: one long trip from the start line to a finish line (the HUD shows how far along you are instead of laps), with a **big jump** just before the finish. Hit the ramp fast and your car flies about a second and a half; traffic and hazards are cleared away so you can land clean, and you score BIG AIR style points.
 - **Five-lane road** with bend warning signs, a start gantry, barriers and fog.
 - **Obstacles**: slow minivans and box trucks that change lanes, potholes that jolt you (the buggy and truck shrug them off better), and road-works zones that close one or two lanes with signs, barriers and cones.
 - **Pickups**: coin lines (feed the boost tank), item boxes (Turbo, Overcharge, Oil Drop; cars further back get better items), shield orbs.
@@ -56,6 +58,7 @@ The road and sprites use an unlit shader found by name at runtime. In a standalo
 - **Tracks**: `Levels/LevelTheme` holds each level's colours, sky, horizon layers, layout (top-down control points that also drive the minimap), hills and scenery rules.
 - **Obstacles**: `Race/RaceWorld.BuildCourse` places road works, potholes, coins, item boxes, shield orbs and traffic.
 - **Bend physics**: `RaceWorld.Centrifugal` sets how hard bends throw you outwards.
+- **Tunnels and the jump**: `LevelTheme.tunnels` (segment ranges), `pointToPoint` and `finaleJump`; the ramp height is in `LevelKit.BuildTrack`, gravity and the launch cap in `Racer.Gravity` / `Racer.MaxLaunch`.
 
 ## How it works
 

@@ -55,6 +55,9 @@ namespace DuskDrift
         public Color wallLight, wallDark, wallTop;
         public Color fog;
         public float fogDensity = 5f;
+        // Tunnels: two wall tones, the ceiling, the lamps and the dark fog inside
+        public Color tunnelWallA = new Color(0.36f, 0.33f, 0.36f), tunnelWallB = new Color(0.30f, 0.27f, 0.30f);
+        public Color tunnelCeil = new Color(0.22f, 0.2f, 0.23f), tunnelLamp = new Color(1f, 0.9f, 0.62f), tunnelFog = new Color(0.03f, 0.03f, 0.05f);
     }
 
     /// <summary>
@@ -112,7 +115,7 @@ namespace DuskDrift
         }
 
         /// <summary>Project the road for a camera at cameraZ, with the player at playerX (road half-widths).</summary>
-        public void Update(float cameraZ, float playerX, float cameraYOffset = 0f)
+        public void Update(float cameraZ, float playerX, float cameraYOffset = 0f, float baseY = float.NaN)
         {
             var t = Track;
             CameraZ = t.WrapZ(cameraZ);
@@ -121,7 +124,7 @@ namespace DuskDrift
             BaseIndex = Mathf.Min(N - 1, (int)(CameraZ / RoadTrack.SegLen));
             BasePercent = (CameraZ - BaseIndex * RoadTrack.SegLen) / RoadTrack.SegLen;
 
-            float playerY = t.YAt(CameraZ + PlayerDistance);
+            float playerY = float.IsNaN(baseY) ? t.YAt(CameraZ + PlayerDistance) : baseY;
             CameraY = playerY + CameraHeight + cameraYOffset;
             CameraX = playerX * RoadTrack.HalfWidth;
 
@@ -153,6 +156,10 @@ namespace DuskDrift
         // ---------------- drawing ----------------
 
         static Color Fog(Color c, Color fog, float f) => Color.Lerp(c, fog, f);
+        static Color Shade(Color c, float k) => new Color(c.r * k, c.g * k, c.b * k, c.a);
+
+        public const float TunnelHeight = 1050f;
+        public const float TunnelShade = 0.62f;
 
         public float FogAmount(int n, RoadStyle s)
         {
@@ -183,9 +190,12 @@ namespace DuskDrift
                 bool light = (idx / 3) % 2 == 0;
                 float fog = FogAmount(n, s);
 
-                Color grass = Fog(light ? s.grassLight : s.grassDark, s.fog, fog);
-                Color rumble = Fog(light ? s.rumbleA : s.rumbleB, s.fog, fog);
-                Color road = Fog(light ? s.roadLight : s.roadDark, s.fog, fog);
+                bool tunnel = Track.IsTunnel(idx);
+                Color fogColor = tunnel ? s.tunnelFog : s.fog;
+                float lit = tunnel ? TunnelShade : 1f;
+                Color grass = Fog(Shade(light ? s.grassLight : s.grassDark, lit), fogColor, fog);
+                Color rumble = Fog(Shade(light ? s.rumbleA : s.rumbleB, lit), fogColor, fog);
+                Color road = Fog(Shade(light ? s.roadLight : s.roadDark, lit), fogColor, fog);
 
                 q.Quad(-halfW, y1, halfW, y1, halfW, y2, -halfW, y2, grass);
 
@@ -193,9 +203,11 @@ namespace DuskDrift
                 q.Quad(x1 - w1 - r1, y1, x1 - w1, y1, x2 - w2, y2, x2 - w2 - r2, y2, rumble);
                 q.Quad(x1 + w1, y1, x1 + w1 + r1, y1, x2 + w2 + r2, y2, x2 + w2, y2, rumble);
                 q.Quad(x1 - w1, y1, x1 + w1, y1, x2 + w2, y2, x2 - w2, y2, road);
+                if (Track.IsRamp(idx) && (idx & 1) == 0)    // hazard stripes across the climb to the lip
+                    q.Quad(x1 - w1, y1, x1 + w1, y1, x2 + w2, y2, x2 - w2, y2, Fog(new Color(1f, 0.8f, 0.1f, 1f), fogColor, fog));
 
                 // Solid edge lines, then the four dashed lane dividers of the five-lane road
-                Color lane = Fog(s.lane, s.fog, fog);
+                Color lane = Fog(Shade(s.lane, lit), fogColor, fog);
                 float e1 = w1 * 0.018f, e2 = w2 * 0.018f;
                 foreach (float side in new[] { -0.955f, 0.955f })
                     q.Quad(x1 + w1 * side - e1, y1, x1 + w1 * side + e1, y1, x2 + w2 * side + e2, y2, x2 + w2 * side - e2, y2, lane);
@@ -220,6 +232,7 @@ namespace DuskDrift
             }
             int idx = SegIndex[n];
             float fog = FogAmount(n, s);
+            if (Track.IsTunnel(idx)) { BuildTunnel(q, s, n, x1, y1, w1, sc1, fog); return; }
             Color wall = Fog((idx / 4) % 2 == 0 ? s.wallLight : s.wallDark, s.fog, fog);
             Color cap = Fog(s.wallTop, s.fog, fog);
             float h1 = sc1 * WallHeight * K, h2 = b.scale * WallHeight * K;
@@ -231,6 +244,71 @@ namespace DuskDrift
                 q.Quad(bx1, y1, bx2, b.y, bx2, b.y + h2, bx1, y1 + h1, wall);
                 q.Quad(bx1, y1 + h1 - c1, bx2, b.y + h2 - c2, bx2, b.y + h2, bx1, y1 + h1, cap);
             }
+        }
+
+        /// <summary>
+        /// One slice of a tunnel: the two rock walls, the ceiling with its lamps and, on the first slice, the portal
+        /// (the rock face around the opening, out to the screen edges). Painted far to near like the barriers, so
+        /// everything beyond is covered correctly.
+        /// </summary>
+        void BuildTunnel(QuadBuffer q, RoadStyle s, int n, float x1, float y1, float w1, float sc1, float fog)
+        {
+            var b = P2[n];
+            int idx = SegIndex[n];
+            float k = Unit;
+            float h1 = sc1 * TunnelHeight * k, h2 = b.scale * TunnelHeight * k;
+            float xl1 = x1 - w1 * WallOffset, xr1 = x1 + w1 * WallOffset;
+            float xl2 = b.x - b.w * WallOffset, xr2 = b.x + b.w * WallOffset;
+
+            // The portal: a stepped gatehouse of rock around the opening (three tiers, each narrower and taller)
+            if (Track.TunnelStart[idx])
+            {
+                float f = fog * 0.8f;
+                float by = Mathf.Max(y1, Top[n]);
+                float[] half = { 3.6f, 2.9f, 2.2f }, tall = { 2.1f, 2.9f, 3.4f };
+                Color band = Fog(s.rumbleA, s.fog, f), cap = Fog(s.wallTop, s.fog, f);
+                float prev = 0f;
+                for (int tier = 0; tier < 3; tier++)
+                {
+                    Color face = Fog(Color.Lerp(s.tunnelWallA, s.wallTop, 0.1f * tier), s.fog, f);
+                    float hw = w1 * half[tier], top = y1 + h1 * tall[tier], bot = tier == 0 ? by : y1 + h1 * prev;
+                    if (tier == 0)
+                    {
+                        q.Quad(x1 - hw, by, xl1, by, xl1, top, x1 - hw, top, face);
+                        q.Quad(xr1, by, x1 + hw, by, x1 + hw, top, xr1, top, face);
+                        q.Quad(xl1, y1 + h1, xr1, y1 + h1, xr1, top, xl1, top, face);
+                        float bh = h1 * 0.09f;
+                        q.Quad(xl1, y1 + h1 - bh, xr1, y1 + h1 - bh, xr1, y1 + h1, xl1, y1 + h1, band);
+                    }
+                    else q.Quad(x1 - hw, bot, x1 + hw, bot, x1 + hw, top, x1 - hw, top, face);
+                    q.Quad(x1 - hw, top - h1 * 0.07f, x1 + hw, top - h1 * 0.07f, x1 + hw, top, x1 - hw, top, cap);
+                    prev = tall[tier];
+                }
+            }
+
+            Color fogC = s.tunnelFog;
+            Color wall = Fog((idx / 3) % 2 == 0 ? s.tunnelWallA : s.tunnelWallB, fogC, fog);
+            Color ceil = Fog(s.tunnelCeil, fogC, fog);
+            q.Quad(xl1, y1, xl2, b.y, xl2, b.y + h2, xl1, y1 + h1, wall);
+            q.Quad(xr2, b.y, xr1, y1, xr1, y1 + h1, xr2, b.y + h2, wall);
+            q.Quad(xl1, y1 + h1, xr1, y1 + h1, xr2, b.y + h2, xl2, b.y + h2, ceil);
+
+            // A light strip down each wall and lamps along the ceiling, so you can read the speed
+            Color lamp = Fog(s.tunnelLamp, fogC, fog * 0.55f);
+            float sh1 = h1 * 0.34f, sh2 = h2 * 0.34f, st1 = h1 * 0.03f, st2 = h2 * 0.03f;
+            Color strip = Fog(Shade(s.tunnelLamp, 0.75f), fogC, fog * 0.7f);
+            q.Quad(xl1, y1 + sh1, xl2, b.y + sh2, xl2, b.y + sh2 + st2, xl1, y1 + sh1 + st1, strip);
+            q.Quad(xr2, b.y + sh2, xr1, y1 + sh1, xr1, y1 + sh1 + st1, xr2, b.y + sh2 + st2, strip);
+            if ((idx / 4) % 2 == 0)
+            {
+                float lw1 = w1 * 0.3f, lw2 = b.w * 0.3f;
+                q.Quad(x1 - lw1, y1 + h1, x1 + lw1, y1 + h1, b.x + lw2, b.y + h2, b.x - lw2, b.y + h2, lamp);
+            }
+
+            // Last visible slice of a tunnel that carries on: close the far end with darkness
+            int next = Track.Wrap(idx + 1);
+            if (Track.IsTunnel(next) && (n + 1 >= DrawDistance || !Drawn[n + 1]))
+                q.Quad(xl2, b.y, xr2, b.y, xr2, b.y + h2, xl2, b.y + h2, Fog(fogC, fogC, 1f));
         }
 
         /// <summary>Ground first, then every barrier far to near (no sprites). Used by previews.</summary>

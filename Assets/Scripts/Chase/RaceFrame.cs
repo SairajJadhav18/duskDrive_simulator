@@ -53,6 +53,8 @@ namespace DuskDrift
 
         readonly List<Spr>[] buckets;
         float lastDistance;
+        float camY;          // the road height the camera is hung from (follows the car through jumps)
+        bool camHeld;
         float time;
         float boostVis;
         readonly System.Random fx = new System.Random(3);
@@ -135,7 +137,18 @@ namespace DuskDrift
             rollTarget = Mathf.Clamp(rollTarget, -3.5f, 3.5f);
             Roll += (rollTarget - Roll) * (1f - Mathf.Exp(-dt * 5f));
             float bump = p.BumpTime > 0f ? Mathf.Sin(p.BumpTime * 40f) * 60f * p.BumpTime : 0f;
-            v.Update(p.Z - p.Length * 0.5f - v.PlayerDistance, CameraX, bump);
+            // In the air the camera follows the car up and down, a little behind it, instead of the road under it
+            float groundY = w.Track.YAt(p.Z - p.Length * 0.5f);
+            float aim = p.Airborne ? p.WorldY - 150f : groundY;
+            if (!camHeld && !p.Airborne) camY = groundY;
+            else
+            {
+                camHeld = true;
+                float rate = p.Airborne && p.VY > 0f ? 14f : 24f;
+                camY += (aim - camY) * (1f - Mathf.Exp(-dt * rate));
+                if (!p.Airborne && Mathf.Abs(camY - groundY) < 25f) camHeld = false;
+            }
+            v.Update(p.Z - p.Length * 0.5f - v.PlayerDistance, CameraX, bump, camY);
 
             float shake = w.Shake;
             ShakeX = shake > 0f ? ((float)fx.NextDouble() - 0.5f) * 0.25f * shake : 0f;
@@ -239,7 +252,9 @@ namespace DuskDrift
         Color FogTint(int slot, float alpha = 1f)
         {
             float f = View.FogAmount(slot, World.Theme.road);
-            Color c = Color.Lerp(Color.white, World.Theme.road.fog, f * 0.6f);
+            bool tunnel = World.Track.IsTunnel(View.SegIndex[slot]);
+            Color c = Color.Lerp(Color.white, tunnel ? World.Theme.road.tunnelFog : World.Theme.road.fog, f * 0.6f);
+            if (tunnel) { float k = 0.7f; c = new Color(c.r * k, c.g * k, c.b * k, 1f); }
             c.a = alpha * (1f - 0.35f * f * f);
             return c;
         }
@@ -317,7 +332,7 @@ namespace DuskDrift
             for (int n = 1; n < v.DrawDistance - 1; n++)
             {
                 var list = t.Scenery[v.SegIndex[n]];
-                if (list == null) continue;
+                if (list == null || t.IsTunnel(v.SegIndex[n])) continue;
                 float z = v.SegIndex[n] * RoadTrack.SegLen + RoadTrack.SegLen * 0.5f;
                 foreach (var it in list)
                 {
@@ -422,7 +437,13 @@ namespace DuskDrift
                 int id = carFrames[art.Id][CarArtCatalog.RaceFrame(yaw)];
                 Color tint = r.HitFlash > 0f ? new Color(1f, 0.75f, 0.75f) : Color.white;
                 float z = CarZ(r.Z, r.Length);
-                if (!Stand(id, z, r.X, wdt, bounce - CarArtCatalog.RaceAnchor * wdt, tint, 0f, false, 1f, 0f, CarArtCatalog.RaceAnchor * wdt)) continue;
+                if (r.Air > 20f)
+                {
+                    float fade = Mathf.Clamp01(1f - r.Air / 5000f);
+                    Flat(smokeId, z, r.X, bodyW * 1.5f, 420f, new Color(0f, 0f, 0f, 0.55f * fade));    // shadow on the road below
+                }
+                float lift = r.Air;
+                if (!Stand(id, z, r.X, wdt, bounce + lift - CarArtCatalog.RaceAnchor * wdt, tint, 0f, false, 1f, 0f, CarArtCatalog.RaceAnchor * wdt)) continue;
                 float carX = lastX, carW = lastW, carTop = lastY - carW * (1f - CarArtCatalog.RaceAnchor) + carW * (art.Height / CarArtCatalog.RaceMeters) * 1.25f;
                 z = r.Z - r.Length * 0.5f;
 
@@ -430,13 +451,13 @@ namespace DuskDrift
                     for (int s = -1; s <= 1; s += 2)
                     {
                         float flick = 0.85f + 0.3f * (float)fx.NextDouble();
-                        Stand(flameId, z - 20f, r.X + s * r.Spec.Width * 0.22f, 120f * flick, 40f + bounce, new Color(1f, 1f, 1f, 0.95f));
+                        Stand(flameId, z - 20f, r.X + s * r.Spec.Width * 0.22f, 120f * flick, 40f + bounce + r.Air, new Color(1f, 1f, 1f, 0.95f));
                     }
                 if (r.ShieldActive)
                 {
                     float pulse = 0.75f + 0.25f * Mathf.Sin(time * 10f);
                     float fade = r.ShieldTime < 1f ? (Mathf.Repeat(time * 8f, 1f) < 0.5f ? 0.3f : 1f) : 1f;
-                    Stand(bubbleId, z - 30f, r.X, bodyW * 1.7f, -20f, new Color(1f, 1f, 1f, pulse * fade));
+                    Stand(bubbleId, z - 30f, r.X, bodyW * 1.7f, -20f + r.Air, new Color(1f, 1f, 1f, pulse * fade));
                 }
                 if (!r.IsPlayer && d < 80 * RoadTrack.SegLen)
                     Tags.Add(new NameTag { racer = r, x = carX, y = carTop + carW * 0.05f, alpha = Mathf.Clamp01(1.4f - d / (60f * RoadTrack.SegLen)) });
