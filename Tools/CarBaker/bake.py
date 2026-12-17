@@ -25,6 +25,12 @@ GARAGE_PX, GARAGE_METERS, GARAGE_ANCHOR, GARAGE_PITCH = 160, 6.0, 0.3, 30
 GARAGE_COLS = 12
 
 # id -> (role, display colour for name tags and the minimap)
+# Player cars get our own wheels (see index.html buildWheel): sport rims on racecars, off-road on buggies and trucks.
+WHEELS = {
+    'rally_coupe_redemoinho': ('sport', '#D8DCE4'), 'rally_coupe_basalto': ('sport', '#F28C28'), 'rally_hatchback_vendaval': ('sport', '#2FA35A'),
+    'rally_convertible_atoleiro': ('offroad', '#E8E8E8'), 'rally_convertible_procela': ('offroad', '#2B2B2B'), 'rally_convertible_fornalha': ('offroad', '#F2C14E'),
+    'rally_pickup_jararaca': ('offroad', '#E07B22'), 'rally_pickup_tabuleiro': ('offroad', '#E07B22'), 'rally_pickup_grota': ('offroad', '#D8DCE4'),
+}
 CARS = {
     # player choices (garage)
     'rally_coupe_redemoinho': ('player', '#F2F2F2'),
@@ -52,9 +58,10 @@ def main(models_dir):
     jobs = []
     for cid, (role, _) in CARS.items():
         yaws = RACE_YAWS if role != 'traffic' else [0]
-        jobs.append(dict(id=cid, tag='race', size=480, meters=RACE_METERS, anchor=RACE_ANCHOR, pitch=RACE_PITCH, yaws=yaws))
+        wheel, rim = WHEELS.get(cid, (None, None))
+        jobs.append(dict(id=cid, tag='race', size=480, meters=RACE_METERS, anchor=RACE_ANCHOR, pitch=RACE_PITCH, yaws=yaws, wheel=wheel, rim=rim))
         if role == 'player':
-            jobs.append(dict(id=cid, tag='garage', size=480, meters=GARAGE_METERS, anchor=GARAGE_ANCHOR, pitch=GARAGE_PITCH, yaws=GARAGE_YAWS))
+            jobs.append(dict(id=cid, tag='garage', size=480, meters=GARAGE_METERS, anchor=GARAGE_ANCHOR, pitch=GARAGE_PITCH, yaws=GARAGE_YAWS, wheel=wheel, rim=rim))
     tmp = tempfile.mkdtemp()
     jf = os.path.join(tmp, 'jobs.json'); json.dump(jobs, open(jf, 'w'))
     subprocess.run(['node', os.path.join(HERE, 'render.js'), models_dir, tmp, jf], check=True)

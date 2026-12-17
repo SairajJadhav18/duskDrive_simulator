@@ -15,6 +15,7 @@ namespace DuskDrift
         public float FlyX, FlyH, FlyVX, FlyVH;   // knocked-over objects tumble away
         public float Life = -1f;        // dropped oil fades out; -1 = permanent
         public Racer Owner;             // who dropped the oil
+        public float SkimCooldown;      // the player skimmed past it recently (no repeat style points)
     }
 
     public enum PickupKind { Coin, ItemBox, ShieldOrb }

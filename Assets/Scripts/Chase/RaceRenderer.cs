@@ -179,6 +179,7 @@ namespace DuskDrift
             roadMesh.bounds = new Bounds(Vector3.zero, new Vector3(1000f, 1000f, 10f));
 
             cam.transform.position = camHome + new Vector3(Frame.ShakeX, Frame.ShakeY, 0f);
+            cam.transform.rotation = Quaternion.Euler(0f, 0f, Frame.Roll);
         }
 
         void OnDestroy()

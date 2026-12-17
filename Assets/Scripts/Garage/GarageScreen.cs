@@ -117,6 +117,7 @@ namespace DuskDrift
                 cam.orthographic = true;
                 cam.orthographicSize = 5f;
                 cam.transform.position = new Vector3(0f, 0f, -10f);
+                cam.transform.rotation = Quaternion.identity;
                 cam.backgroundColor = ThemePalette.Hex("#141327");
             }
         }

@@ -26,6 +26,14 @@ namespace DuskDrift
         public float CameraX;
         public float ShakeX, ShakeY;
         public float BaseCameraDepth = 0.86f;
+        /// <summary>Camera roll in degrees: the view banks into steering, bends and drifts.</summary>
+        public float Roll;
+        /// <summary>0..1 how strong the speed lines are this frame.</summary>
+        public float SpeedLines01;
+
+        struct Streak { public float angle, r, speed, len; }
+        readonly Streak[] streaks = new Streak[36];
+        bool streaksReady;
 
         readonly Billboard[] kit;
         readonly int[] kitIds;
@@ -114,10 +122,18 @@ namespace DuskDrift
             time += dt;
             v.ViewW = viewW;
 
-            // Camera: trails the player sideways a touch, widens the lens while boosting
-            CameraX += (p.X - CameraX) * (1f - Mathf.Exp(-dt * 9f));
+            // Camera: trails the player sideways (and swings out in drifts), widens the lens with speed,
+            // boost and near-miss punches, and banks into steering and bends
+            float speed01 = Mathf.Clamp01(p.Speed / CarSpec.ReferenceSpeed);
+            float sway = p.Drifting ? -p.DriftDir * 0.07f : 0f;
+            CameraX += (p.X + sway - CameraX) * (1f - Mathf.Exp(-dt * 9f));
             boostVis = Mathf.MoveTowards(boostVis, p.IsBoosting ? 1f : 0f, dt * 2.5f);
-            v.CameraDepth = BaseCameraDepth - 0.07f * boostVis;
+            v.CameraDepth = BaseCameraDepth - 0.05f * speed01 * speed01 - 0.07f * boostVis - 0.05f * w.Punch;
+            float bendNow = w.Track.CurveAt(p.Z + v.PlayerDistance) / 6f;
+            float rollTarget = -(p.Lean * 1.6f + bendNow * 1.4f * speed01 + (p.Drifting ? p.DriftDir * 0.9f : 0f));
+            if (p.SpinTime > 0f) rollTarget += Mathf.Sin(time * 22f) * 1.5f;
+            rollTarget = Mathf.Clamp(rollTarget, -3.5f, 3.5f);
+            Roll += (rollTarget - Roll) * (1f - Mathf.Exp(-dt * 5f));
             float bump = p.BumpTime > 0f ? Mathf.Sin(p.BumpTime * 40f) * 60f * p.BumpTime : 0f;
             v.Update(p.Z - p.Length * 0.5f - v.PlayerDistance, CameraX, bump);
 
@@ -133,6 +149,9 @@ namespace DuskDrift
                 LayerOffset[i] = Mathf.Repeat(LayerOffset[i] + w.Theme.layers[i].speed * curve * moved / RoadTrack.SegLen * 0.25f, 1f);
 
             Q.Clear();
+            // ground colour under the bottom edge, so the banked camera never shows an empty corner
+            float hw = viewW / 2f + 4f, bot = -v.ViewH / 2f;
+            Q.Quad(-hw, bot - 4f, hw, bot - 4f, hw, bot + 0.02f, -hw, bot + 0.02f, Color.Lerp(style.grassLight, style.grassDark, 0.5f));
             v.BuildGround(Q, style);
             foreach (var b in buckets) b.Clear();
             Tags.Clear();
@@ -152,6 +171,63 @@ namespace DuskDrift
                 if (list.Count > 1) list.Sort((a, b) => b.dist.CompareTo(a.dist));
                 foreach (var s in list) Q.Tex(s.x0, s.y0, s.x1, s.y1, s.x2, s.y2, s.x3, s.y3, s.uv, s.col);
             }
+            SpeedLines(dt, speed01, viewW);
+            // name tags are drawn on screen by the HUD, so turn them with the banked camera
+            if (Mathf.Abs(Roll) > 0.001f)
+            {
+                float rr = -Roll * Mathf.Deg2Rad, cr = Mathf.Cos(rr), sr = Mathf.Sin(rr);
+                for (int i = 0; i < Tags.Count; i++)
+                {
+                    var tg = Tags[i];
+                    float tx = tg.x * cr - tg.y * sr, ty = tg.x * sr + tg.y * cr;
+                    tg.x = tx; tg.y = ty;
+                    Tags[i] = tg;
+                }
+            }
+        }
+
+        /// <summary>Thin streaks rushing out from the vanishing point at high speed, while boosting and after near misses.</summary>
+        void SpeedLines(float dt, float speed01, float viewW)
+        {
+            var w = World;
+            float target = Mathf.Clamp01((speed01 - 0.78f) / 0.2f) * 0.5f + boostVis * 0.6f + w.Punch * 0.8f;
+            if (w.CurrentPhase == RaceWorld.Phase.Countdown) target = 0f;
+            SpeedLines01 = Mathf.MoveTowards(SpeedLines01, Mathf.Clamp01(target), dt * 3f);
+            if (!streaksReady)
+            {
+                for (int i = 0; i < streaks.Length; i++) streaks[i] = NewStreak(true);
+                streaksReady = true;
+            }
+            float cx = 0f, cy = View.HorizonShift - 0.6f;
+            float reach = Mathf.Sqrt(viewW * viewW + View.ViewH * View.ViewH) * 0.6f;
+            for (int i = 0; i < streaks.Length; i++)
+            {
+                var st = streaks[i];
+                st.r += st.speed * dt * (0.6f + speed01 + boostVis);
+                if (st.r > 1.25f) st = NewStreak(false);
+                streaks[i] = st;
+                if (SpeedLines01 <= 0.01f) continue;
+                float r0 = st.r * reach, r1 = r0 + st.len * reach * (0.6f + SpeedLines01);
+                if (r0 < reach * 0.45f) continue;   // keep the middle of the screen clear
+                float ca = Mathf.Cos(st.angle), sa = Mathf.Sin(st.angle);
+                float th0 = 0.008f + 0.016f * st.r, th1 = th0 * 2.4f;
+                float nx = -sa, ny = ca;
+                float a = SpeedLines01 * 0.5f * Mathf.Clamp01((st.r - 0.45f) * 4f);
+                var c = new Color(1f, 1f, 1f, a);
+                float x0 = cx + ca * r0, y0 = cy + sa * r0, x1 = cx + ca * r1, y1 = cy + sa * r1;
+                Q.Quad(x0 - nx * th0, y0 - ny * th0, x0 + nx * th0, y0 + ny * th0, x1 + nx * th1, y1 + ny * th1, x1 - nx * th1, y1 - ny * th1, c);
+            }
+        }
+
+        Streak NewStreak(bool anywhere)
+        {
+            return new Streak
+            {
+                angle = (float)fx.NextDouble() * Mathf.PI * 2f,
+                r = anywhere ? (float)fx.NextDouble() * 1.2f : 0.3f + (float)fx.NextDouble() * 0.2f,
+                speed = 1.2f + (float)fx.NextDouble() * 1.4f,
+                len = 0.08f + (float)fx.NextDouble() * 0.14f
+            };
         }
 
         float Dist(float z)

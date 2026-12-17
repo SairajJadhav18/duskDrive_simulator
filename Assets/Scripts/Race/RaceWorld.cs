@@ -24,6 +24,9 @@ namespace DuskDrift
         public readonly List<RoadWorks> Works = new List<RoadWorks>();
         public readonly List<Particle> Particles = new List<Particle>();
         public readonly List<StylePop> StylePops = new List<StylePop>();
+        /// <summary>1 right after a near miss or skim, fading to 0: the camera kicks and speed lines burst.</summary>
+        public float Punch;
+        float wallSkim;
         public Racer Player { get; private set; }
 
         public int TotalLaps = 3;
@@ -224,6 +227,7 @@ namespace DuskDrift
             dt = Mathf.Min(dt, 0.05f);
             Dt = dt;
             Shake = Mathf.Max(0f, Shake - dt * 2.5f);
+            Punch = Mathf.Max(0f, Punch - dt * 2.2f);
 
             bool frozen = CurrentPhase == Phase.Countdown;
             if (frozen)
@@ -254,6 +258,7 @@ namespace DuskDrift
                 RacerCollisions();
                 TrafficCollisions(dt);
                 HazardsAndPickups(dt);
+                WallSkims(dt);
             }
             StepParticles(dt);
             for (int i = StylePops.Count - 1; i >= 0; i--)
@@ -308,6 +313,7 @@ namespace DuskDrift
 
         public void AddStyle(string text, int points)
         {
+            if (text == "NEAR MISS" || text == "CLOSE CALL" || text == "WALL SKIM") Punch = 1f;
             if (points <= 0 || Player == null) return;
             Player.Style += points;
             StylePops.Add(new StylePop { Text = text, Points = points });
@@ -482,6 +488,19 @@ namespace DuskDrift
                 }
         }
 
+        /// <summary>Riding right along the wall at speed without touching it scores when you peel away.</summary>
+        void WallSkims(float dt)
+        {
+            var p = Player;
+            if (p == null || p.Finished) { wallSkim = 0f; return; }
+            float gap = RoadView.WallOffset - p.HalfWidth - Mathf.Abs(p.X);
+            bool close = gap < 0.09f && gap > 0.004f && p.Speed > 0.55f * CarSpec.ReferenceSpeed;
+            if (p.WallScrape > 0f) { wallSkim = 0f; return; }
+            if (close) { wallSkim += dt; return; }
+            if (wallSkim > 0.35f) AddStyle("WALL SKIM", 40 + 10 * Mathf.RoundToInt(12f * Mathf.Min(wallSkim, 2f)));
+            wallSkim = 0f;
+        }
+
         void HazardsAndPickups(float dt)
         {
             // Knocked-over cones and barriers tumble, then pop back up after a while
@@ -493,6 +512,7 @@ namespace DuskDrift
                     h.Life -= dt;
                     if (h.Life <= 0f) { Hazards.RemoveAt(i); continue; }
                 }
+                if (h.SkimCooldown > 0f) h.SkimCooldown -= dt;
                 if (!h.Down) continue;
                 h.DownTime += dt;
                 h.FlyVH -= 2600f * dt;
@@ -509,7 +529,19 @@ namespace DuskDrift
                     if (h.Down) continue;
                     float dz = Track.DeltaZ(r.Z, h.Z);
                     float reach = h.Kind == HazardKind.Barrier ? r.Length * 0.5f + 40f : r.Length * 0.4f;
-                    if (Mathf.Abs(dz) > reach || Mathf.Abs(h.X - r.X) > r.HalfWidth + h.Width * 0.5f) continue;
+                    if (Mathf.Abs(dz) > reach) continue;
+                    float gap = Mathf.Abs(h.X - r.X) - (r.HalfWidth + h.Width * 0.5f);
+                    if (gap > 0f)
+                    {
+                        // Threading past a road-works barrier or cone by a whisker
+                        if (r.IsPlayer && gap < 0.1f && h.SkimCooldown <= 0f && h.Kind != HazardKind.Pothole && h.Kind != HazardKind.Oil &&
+                            r.Speed > 0.5f * CarSpec.ReferenceSpeed && Mathf.Abs(dz) < 60f)
+                        {
+                            h.SkimCooldown = 3f;
+                            AddStyle("CLOSE CALL", h.Kind == HazardKind.Barrier ? 60 : 30);
+                        }
+                        continue;
+                    }
                     HitHazard(r, h, dz);
                 }
                 foreach (var p in Pickups)
