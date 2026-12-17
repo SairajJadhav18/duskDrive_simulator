@@ -77,6 +77,16 @@ namespace DuskDrift
 #endif
         }
 
+        /// <summary>M toggles all sound on and off.</summary>
+        public static bool MutePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            return KeyDown(Key.M);
+#else
+            return Input.GetKeyDown(KeyCode.M);
+#endif
+        }
+
         public static bool RestartPressed()
         {
 #if ENABLE_INPUT_SYSTEM
