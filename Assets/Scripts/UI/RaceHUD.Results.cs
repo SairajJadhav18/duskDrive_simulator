@@ -181,6 +181,7 @@ namespace DuskDrift
             if (UiKit.Button(contP, "CONTINUE", rButton, ButtonSkin.Green, k, Cream) && ready) OnContinue?.Invoke();
             if (UiKit.IconButton(garage, Glyph.Menu, ButtonSkin.Orange, k) && ready) OnGarage?.Invoke();
 
+            RewardCard(W, H, px, pw, py, t, k);
             GUI.matrix = oldMatrix;
             if (t > 0.6f)
                 Label(new Rect(0, Mathf.Min(H - 40f * s, (py + ph) * 1f + 10f * s), W, 30f * s),

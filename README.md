@@ -18,6 +18,9 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 - **Lights-out start** with a random hold, 3 laps, live positions, lap and best-lap times (saved per track and car), results screen, pause, instant restart, autopilot cool-down lap.
 - **HUD** laid out like a rally game: position and lap top-left, times top-right, style points top-centre (drifts, near misses, overtakes, smashes), round minimap bottom-left, neon rev dial with gear and km/h bottom-right, rival name tags.
 
+- **Sound, all made in code** (no audio files, nothing to license): engine pitch follows the rev dial for you and nearby rivals, tyre squeal, gravel, boost whoosh, start-light beeps, coin and item pickups, crashes, lap chime, finish jingle, and a music loop for the menus and each track. M mutes.
+- **Progression**: races pay coins (place, coins grabbed, style, new stars). Spend them in the garage on the dune buggy and truck, extra models, and three-level engine, brake and tyre upgrades. Every track has three stars (podium, win, win with 1200 style points; each new star pays 100). Three daily challenges (easy, medium, hard) are the same all day and reset at midnight. Milestones (first win, near-miss counts) pay bonuses. The garage and results screen always show the cheapest thing still locked and how close you are.
+
 ## Controls
 
 | Action | Keyboard / mouse | Gamepad |
@@ -32,6 +35,7 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 | Pause | Esc | Start / Menu |
 | Garage | G | Y |
 | Change track | 1 2 3 or Tab | D-pad |
+| Mute | M | |
 
 Garage: A/D or click a card to change car, Q/E or the arrows under the car to change model, W/S to change track, drag the car to turn it, Enter to race, Esc to go back.
 
@@ -67,7 +71,9 @@ The race is plain C# (`Race/*`, `Chase/RoadTrack`, `Chase/RoadView`, `Chase/Race
 |---|---|
 | `Core/GameBootstrap` | Garage, race setup, restart, track switch, pause, best laps |
 | `Core/GameInput` | Keyboard, mouse and gamepad reading |
-| `Core/CarSpec` | Car numbers and garage stats |
+| `Core/CarSpec` | Car numbers and garage stats (`Upgraded` applies the player's tune-ups) |
+| `Core/Progress` | Coins, unlocks, upgrades, stars, daily challenges, milestones and race payouts (all in PlayerPrefs) |
+| `Audio/Synth`, `Audio/GameAudio` | Builds every sound and music loop from maths, and plays them by watching the race |
 | `Race/RaceWorld` | Lights-out start, laps, standings, traffic, hazards, pickups, collisions, effects, style points |
 | `Race/Racer` | One car's driving model (steering against bends, drift, boost, shield, items) |
 | `Race/AIDriver`, `Race/PlayerDriver` | Who drives a car |
@@ -80,7 +86,7 @@ The race is plain C# (`Race/*`, `Chase/RoadTrack`, `Chase/RoadView`, `Chase/Race
 | `Art/CarArt`, `Art/CarArtCatalog` | Baked car sprites: loading, frame lookup, the model list (the catalog is generated) |
 | `Levels/LevelTheme` | The three tracks |
 | `Art/*` | Pixel-art generators: billboards, horizon layers, voxel cars, pickups and hazards |
-| `UI/RaceHUD` | The race HUD |
+| `UI/RaceHUD` | The race HUD, results and the reward card (`RaceHUD.Reward`) |
 
 ## Car sprites
 
@@ -92,6 +98,5 @@ The cars live in `Assets/Resources/Cars` as PNG sheets with a `.bytes` extension
 
 ## Next steps
 
-1. **Audio**: engine pitch from the rev dial, drift screech, boost whoosh, impacts, a soundtrack per track
-2. **Juice**: URP Bloom on the castle lanterns, speed lines while boosting
-3. **Title screen** and a time-trial mode with a ghost
+1. **Juice**: URP Bloom on the castle lanterns, speed lines while boosting
+2. **Title screen** and a time-trial mode with a ghost
