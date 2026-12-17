@@ -34,7 +34,31 @@ namespace DuskDrift
                 case HorizonKind.CastleFar: Castle(cv, r, a, b, c, true); break;
                 case HorizonKind.CastleNear: Castle(cv, r, a, b, c, false); break;
             }
+            if (kind != HorizonKind.Clouds && kind != HorizonKind.Stars && kind != HorizonKind.SeaBand) Rim(cv);
             return cv;
+        }
+
+        /// <summary>
+        /// Crisp edges: every solid pixel with sky above it gets a lit rim (dark shapes) or a dark line (light shapes),
+        /// and solid pixels beside a gap get a thinner side line. This is what keeps the far layers from looking soft.
+        /// </summary>
+        static void Rim(PixelCanvas cv)
+        {
+            int n = Size;
+            var src = (Color[])cv.Px.Clone();
+            for (int y = 0; y < n - 1; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    var c = src[y * n + x];
+                    if (c.a < 0.6f) continue;
+                    bool top = src[(y + 1) * n + x].a < 0.3f;
+                    bool side = src[y * n + (x + 1) % n].a < 0.3f || src[y * n + (x + n - 1) % n].a < 0.3f;
+                    if (!top && !side) continue;
+                    float lum = 0.3f * c.r + 0.59f * c.g + 0.11f * c.b;
+                    Color e = lum < 0.25f ? Lt(c, top ? 0.28f : 0.14f) : Dk(c, top ? 0.32f : 0.18f);
+                    e.a = c.a;
+                    cv.Px[y * n + x] = e;
+                }
         }
 
         /// <summary>Highest painted row in each column (0 if empty), below maxY.</summary>

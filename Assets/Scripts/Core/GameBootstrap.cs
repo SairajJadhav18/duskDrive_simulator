@@ -33,8 +33,27 @@ namespace DuskDrift
         bool inGarage, paused;
         int shownAt = -1;
 
+        /// <summary>
+        /// Keeps the pixel art crisp whatever the project's quality settings say: no MSAA, and if the project uses URP,
+        /// render at full resolution (a render scale below 1 upscales the whole frame and blurs it).
+        /// </summary>
+        static void SharpRendering()
+        {
+            QualitySettings.antiAliasing = 0;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;
+            var rp = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            if (rp == null) return;
+            var scale = rp.GetType().GetProperty("renderScale");
+            if (scale != null && scale.CanWrite)
+            {
+                float now = (float)scale.GetValue(rp);
+                if (now < 0.999f) { scale.SetValue(rp, 1f); Debug.Log($"DuskDrift: URP render scale was {now:0.00}, set to 1 for sharp pixels."); }
+            }
+        }
+
         void Awake()
         {
+            SharpRendering();
             Application.targetFrameRate = 60;
             cam = Camera.main;
             if (cam == null)

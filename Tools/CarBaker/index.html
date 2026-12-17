@@ -6,6 +6,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const renderer = new THREE.WebGLRenderer({antialias:false, alpha:true, preserveDrawingBuffer:true});
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 const loader = new GLTFLoader();
 // ---- our own wheels: low-poly rims and tyres built from primitives ----
@@ -102,15 +106,29 @@ window.renderCar = async (url, views, size, metersAcross, anchorFromBottom, whee
   const root = gltf.scene;
   swapWheels(root, wheelStyle, rimColor ? new THREE.Color(rimColor) : new THREE.Color(0xc9ced8));
   root.traverse(o => {
+    if (o.isMesh && /^Shadow/i.test(o.name)) o.visible = false;   // replaced by a real shadow on a ground plane
     if (o.isMesh) {
+      o.castShadow = true; o.receiveShadow = true;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) { if (m.map) { m.map.magFilter = THREE.NearestFilter; m.map.minFilter = THREE.NearestFilter; m.map.needsUpdate = true; } m.flatShading = true; m.needsUpdate = true; }
     }
   });
   scene.add(root);
-  scene.add(new THREE.HemisphereLight(0xfff4e6, 0x5a4a6a, 1.6));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(2.5, 6, -4); scene.add(sun);
-  const fill = new THREE.DirectionalLight(0xbfd8ff, 0.7); fill.position.set(-4, 2, 3); scene.add(fill);
+  // three-point lighting: warm key from above and behind the camera, cool fill, and a bright rim from the far side
+  scene.add(new THREE.HemisphereLight(0xfff1e0, 0x3a3050, 0.95));
+  const sun = new THREE.DirectionalLight(0xfff0dc, 3.2); sun.position.set(4.5, 7, -2.5);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02;
+  Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 30 });
+  scene.add(sun);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 0.38 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.y = 0.002; ground.receiveShadow = true; scene.add(ground);
+  // soft ambient-occlusion blob right under the body
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.004; scene.add(blob);
+  const fill = new THREE.DirectionalLight(0xa8c8ff, 0.6); fill.position.set(-4, 2, 3); scene.add(fill);
+  const rim = new THREE.DirectionalLight(0xffd6f0, 1.4); rim.position.set(-1.5, 3.5, 6); scene.add(rim);
+  const under = new THREE.DirectionalLight(0x8070a0, 0.25); under.position.set(0, -3, 0); scene.add(under);
+  { const b = new THREE.Box3().setFromObject(root); const sx = (b.max.x - b.min.x) * 0.55, sz = (b.max.z - b.min.z) * 0.55; blob.scale.set(sx, sz, 1); blob.position.x = (b.max.x + b.min.x) / 2; blob.position.z = (b.max.z + b.min.z) / 2; }
   renderer.setSize(size, size);
   const half = metersAcross / 2;
   const out = [];

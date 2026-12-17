@@ -4,10 +4,10 @@ namespace DuskDrift
 {
     public static partial class CarArtCatalog
     {
-        public const int RacePx = 112;
+        public const int RacePx = 256;
         public const float RaceMeters = 6.0f, RaceAnchor = 0.2f;
-        public static readonly float[] RaceYaws = { 0f, 12f, -12f, 24f, -24f, 40f, -40f, 90f, -90f, 135f, -135f, 180f };
-        public const int GaragePx = 160, GarageFrames = 72, GarageCols = 12;
+        public static readonly float[] RaceYaws = { 0f, 6f, -6f, 12f, -12f, 18f, -18f, 24f, -24f, 32f, -32f, 40f, -40f, 50f, -50f, 65f, -65f, 90f, -90f, 120f, -120f, 150f, -150f, 180f };
+        public const int GaragePx = 320, GarageFrames = 72, GarageCols = 12;
         public const float GarageMeters = 6.0f, GarageAnchor = 0.3f;
 
         public static readonly CarArt[] All =

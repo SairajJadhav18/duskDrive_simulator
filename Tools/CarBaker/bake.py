@@ -11,17 +11,17 @@ the game read the pixels at runtime) and Assets/Scripts/Art/CarArtCatalog.cs.
 import json, os, subprocess, sys, tempfile
 from PIL import Image
 sys.path.insert(0, os.path.dirname(__file__))
-from pixel import pixelize
+from pixel import pixelize, smooth
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..'))
 OUT = os.path.join(REPO, 'Assets', 'Resources', 'Cars')
 CATALOG = os.path.join(REPO, 'Assets', 'Scripts', 'Art', 'CarArtCatalog.cs')
 
-RACE_YAWS = [0, 12, -12, 24, -24, 40, -40, 90, -90, 135, -135, 180]
-RACE_PX, RACE_METERS, RACE_ANCHOR, RACE_PITCH = 112, 6.0, 0.2, 24
+RACE_YAWS = [0, 6, -6, 12, -12, 18, -18, 24, -24, 32, -32, 40, -40, 50, -50, 65, -65, 90, -90, 120, -120, 150, -150, 180]
+RACE_PX, RACE_METERS, RACE_ANCHOR, RACE_PITCH = 256, 6.0, 0.2, 24
 GARAGE_YAWS = list(range(0, 360, 5))
-GARAGE_PX, GARAGE_METERS, GARAGE_ANCHOR, GARAGE_PITCH = 160, 6.0, 0.3, 30
+GARAGE_PX, GARAGE_METERS, GARAGE_ANCHOR, GARAGE_PITCH = 320, 6.0, 0.3, 30
 GARAGE_COLS = 12
 
 # id -> (role, display colour for name tags and the minimap)
@@ -59,9 +59,9 @@ def main(models_dir):
     for cid, (role, _) in CARS.items():
         yaws = RACE_YAWS if role != 'traffic' else [0]
         wheel, rim = WHEELS.get(cid, (None, None))
-        jobs.append(dict(id=cid, tag='race', size=480, meters=RACE_METERS, anchor=RACE_ANCHOR, pitch=RACE_PITCH, yaws=yaws, wheel=wheel, rim=rim))
+        jobs.append(dict(id=cid, tag='race', size=RACE_PX * 2, meters=RACE_METERS, anchor=RACE_ANCHOR, pitch=RACE_PITCH, yaws=yaws, wheel=wheel, rim=rim))
         if role == 'player':
-            jobs.append(dict(id=cid, tag='garage', size=480, meters=GARAGE_METERS, anchor=GARAGE_ANCHOR, pitch=GARAGE_PITCH, yaws=GARAGE_YAWS, wheel=wheel, rim=rim))
+            jobs.append(dict(id=cid, tag='garage', size=GARAGE_PX * 2, meters=GARAGE_METERS, anchor=GARAGE_ANCHOR, pitch=GARAGE_PITCH, yaws=GARAGE_YAWS, wheel=wheel, rim=rim))
     tmp = tempfile.mkdtemp()
     jf = os.path.join(tmp, 'jobs.json'); json.dump(jobs, open(jf, 'w'))
     subprocess.run(['node', os.path.join(HERE, 'render.js'), models_dir, tmp, jf], check=True)
@@ -72,13 +72,13 @@ def main(models_dir):
         n = len(RACE_YAWS) if role != 'traffic' else 1
         sheet = Image.new('RGBA', (RACE_PX * n, RACE_PX))
         for i in range(n):
-            sheet.paste(pixelize(Image.open(os.path.join(tmp, f'{cid}_race_{i}.png')), RACE_PX), (i * RACE_PX, 0))
+            sheet.paste(smooth(Image.open(os.path.join(tmp, f'{cid}_race_{i}.png')), RACE_PX), (i * RACE_PX, 0))
         sheet.save(os.path.join(OUT, cid + '_race.bytes'), 'PNG', optimize=True)
         if role == 'player':
             rows_n = (len(GARAGE_YAWS) + GARAGE_COLS - 1) // GARAGE_COLS
             g = Image.new('RGBA', (GARAGE_PX * GARAGE_COLS, GARAGE_PX * rows_n))
             for i in range(len(GARAGE_YAWS)):
-                g.paste(pixelize(Image.open(os.path.join(tmp, f'{cid}_garage_{i}.png')), GARAGE_PX), ((i % GARAGE_COLS) * GARAGE_PX, (i // GARAGE_COLS) * GARAGE_PX))
+                g.paste(smooth(Image.open(os.path.join(tmp, f'{cid}_garage_{i}.png')), GARAGE_PX), ((i % GARAGE_COLS) * GARAGE_PX, (i // GARAGE_COLS) * GARAGE_PX))
             g.save(os.path.join(OUT, cid + '_garage.bytes'), 'PNG', optimize=True)
         rows.append(f'            new CarArt("{cid}", {size[0]:.2f}f, {size[2]:.2f}f, {size[1]:.2f}f, "{col}", {"true" if role == "player" else "false"}),')
 

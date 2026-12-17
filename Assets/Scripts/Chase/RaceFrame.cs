@@ -20,7 +20,7 @@ namespace DuskDrift
         public readonly QuadBuffer Q = new QuadBuffer();
         public readonly RoadView View;
         public readonly RaceWorld World;
-        public readonly SpriteAtlas Atlas = new SpriteAtlas(2048);
+        public readonly SpriteAtlas Atlas = new SpriteAtlas(4096);
         public readonly List<NameTag> Tags = new List<NameTag>();
         public float[] LayerOffset;
         public float CameraX;
@@ -239,8 +239,8 @@ namespace DuskDrift
         Color FogTint(int slot, float alpha = 1f)
         {
             float f = View.FogAmount(slot, World.Theme.road);
-            Color c = Color.Lerp(Color.white, World.Theme.road.fog, f * 0.85f);
-            c.a = alpha * (1f - 0.5f * f * f);
+            Color c = Color.Lerp(Color.white, World.Theme.road.fog, f * 0.6f);
+            c.a = alpha * (1f - 0.35f * f * f);
             return c;
         }
 
