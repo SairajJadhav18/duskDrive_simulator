@@ -62,6 +62,12 @@ namespace DuskDrift
         public float Life, MaxLife, Size;
     }
 
+    /// <summary>A strip of tyre rubber left on the road by a drifting or spinning car; fades away.</summary>
+    public class SkidMark
+    {
+        public float Z, X, Length, Width, Age;   // X in half-widths of the road, Z and sizes in world units
+    }
+
     public class StylePop
     {
         public string Text;

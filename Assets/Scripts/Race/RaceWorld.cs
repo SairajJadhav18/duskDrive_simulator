@@ -45,6 +45,13 @@ namespace DuskDrift
         /// <summary>Game-speed factor for the big-jump slow motion (1 = normal). Set by GameBootstrap, which scales the dt it passes to Step; RaceTime counts game time, so lap times are unaffected.</summary>
         public float SlowMo = 1f;
         public float Shake;                   // camera shake, decays
+        /// <summary>Tyre marks left by drifting and spinning cars.</summary>
+        public readonly List<SkidMark> Skids = new List<SkidMark>();
+        /// <summary>1 the moment the player lights the nitro, fading to 0 over a fraction of a second: flash, kick and shake.</summary>
+        public float NitroKick;
+        bool playerWasBoosting;
+        const int MaxSkids = 500;
+        public const float SkidLife = 7f;
         public System.Random Rng;
         int finishedCount;
         float holdTime;
@@ -209,7 +216,7 @@ namespace DuskDrift
             holdTime = R(0.7f, 1.8f);   // nobody can anticipate the start
             CurrentPhase = Phase.Countdown;
             lastPlayerPlace = -1;
-            StylePops.Clear(); Particles.Clear(); StyleCounts.Clear();
+            StylePops.Clear(); Particles.Clear(); Skids.Clear(); StyleCounts.Clear(); NitroKick = 0f; playerWasBoosting = false;
             foreach (var r in Racers) { r.ResetToSpawn(); r.InputEnabled = false; r.Z = Track.WrapZ(r.Distance); }
             foreach (var p in Pickups) { p.Active = true; p.Respawn = 0f; }
             Swing?.Reset();
@@ -230,6 +237,7 @@ namespace DuskDrift
             Dt = dt;
             Shake = Mathf.Max(0f, Shake - dt * 2.5f);
             Punch = Mathf.Max(0f, Punch - dt * 2.2f);
+            NitroKick = Mathf.Max(0f, NitroKick - dt * 2.6f);
 
             bool frozen = CurrentPhase == Phase.Countdown;
             if (frozen)
@@ -262,6 +270,19 @@ namespace DuskDrift
                 HazardsAndPickups(dt);
                 Swing?.Step(dt);
                 WallSkims(dt);
+            }
+            if (Player != null)
+            {
+                if (Player.IsBoosting && !playerWasBoosting && CurrentPhase == Phase.Racing)
+                {
+                    NitroKick = 1f;
+                    Shake = Mathf.Max(Shake, 0.45f);
+                    Punch = Mathf.Max(Punch, 0.7f);
+                    for (int i = 0; i < 10; i++)
+                        Emit(ParticleKind.Spark, Player.Z - Player.Length * 0.5f, Player.X + R(-0.1f, 0.1f), R(20f, 90f),
+                            Player.Speed * R(0.2f, 0.6f), R(-0.5f, 0.5f), R(100f, 500f), R(0.25f, 0.5f), R(30f, 60f));
+                }
+                playerWasBoosting = Player.IsBoosting;
             }
             StepParticles(dt);
             for (int i = StylePops.Count - 1; i >= 0; i--)
@@ -696,6 +717,12 @@ namespace DuskDrift
                 {
                     if (Player != null && Mathf.Abs(Track.DeltaZ(Player.Z, r.Z)) > 9000f) continue;
                     float sp = r.Speed / CarSpec.ReferenceSpeed;
+                    if ((r.Drifting || r.SpinTime > 0f) && sp > 0.2f && !r.OffRoad && !r.Airborne)
+                        for (int s = -1; s <= 1; s += 2)
+                        {
+                            if (Skids.Count >= MaxSkids) Skids.RemoveAt(0);
+                            Skids.Add(new SkidMark { Z = Track.WrapZ(r.Z - r.Length * 0.4f), X = r.X + s * r.HalfWidth * 0.7f, Length = Mathf.Max(60f, r.Speed * 0.05f), Width = 42f });
+                        }
                     bool smoke = (r.Drifting || r.SpinTime > 0f) && sp > 0.2f;
                     bool dust = r.OffRoad && sp > 0.15f;
                     bool spin = CurrentPhase == Phase.Racing && RaceTime < 0.6f && r.LastInput.Throttle > 0.5f;
@@ -704,6 +731,11 @@ namespace DuskDrift
                         Emit(dust ? ParticleKind.Dust : ParticleKind.Smoke, r.Z - r.Length * 0.4f, r.X + s * r.HalfWidth * 0.7f, 10f,
                             r.Speed * R(0.5f, 0.75f), s * R(0.05f, 0.25f), R(80f, 220f), R(0.45f, 0.8f), R(90f, 150f));
                 }
+            }
+            for (int i = Skids.Count - 1; i >= 0; i--)
+            {
+                Skids[i].Age += dt;
+                if (Skids[i].Age > SkidLife) Skids.RemoveAt(i);
             }
             for (int i = Particles.Count - 1; i >= 0; i--)
             {
