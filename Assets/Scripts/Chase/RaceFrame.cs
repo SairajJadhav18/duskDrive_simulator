@@ -25,6 +25,10 @@ namespace DuskDrift
         public float[] LayerOffset;
         public float CameraX;
         public float ShakeX, ShakeY;
+        /// <summary>Extra camera roll in degrees from shake; added on top of Roll by the renderer.</summary>
+        public float ShakeRoll;
+        /// <summary>0..1 how hard the nitro is burning (eased in and out), for the HUD screen effects.</summary>
+        public float Nitro01 => boostVis;
         public float BaseCameraDepth = 0.86f;
         /// <summary>Camera roll in degrees: the view banks into steering, bends and drifts.</summary>
         public float Roll;
@@ -41,7 +45,7 @@ namespace DuskDrift
         readonly Dictionary<Racer, CarArt> racerArt = new Dictionary<Racer, CarArt>();
         CarArt[] smallArt, bigArt;
         int[] smallIds, bigIds;
-        int coinId, boxId, orbId, oilId, potholeId, coneId, barrierL, barrierR, smokeId, sparkId, flameId, bubbleId;
+        int coinId, boxId, orbId, oilId, potholeId, coneId, barrierL, barrierR, smokeId, skidId, sparkId, flameId, bubbleId;
 
         struct Spr
         {
@@ -105,6 +109,7 @@ namespace DuskDrift
             barrierL = Atlas.Add(PickupSprites.Barrier(-1));
             barrierR = Atlas.Add(PickupSprites.Barrier(1));
             smokeId = Atlas.Add(PickupSprites.Smoke());
+            skidId = Atlas.Add(PickupSprites.Skid());
             sparkId = Atlas.Add(PickupSprites.Spark());
             flameId = Atlas.Add(PickupSprites.Flame());
             bubbleId = Atlas.Add(PickupSprites.ShieldBubble());
@@ -130,7 +135,7 @@ namespace DuskDrift
             float sway = p.Drifting ? -p.DriftDir * 0.07f : 0f;
             CameraX += (p.X + sway - CameraX) * (1f - Mathf.Exp(-dt * 9f));
             boostVis = Mathf.MoveTowards(boostVis, p.IsBoosting ? 1f : 0f, dt * 2.5f);
-            v.CameraDepth = BaseCameraDepth - 0.05f * speed01 * speed01 - 0.07f * boostVis - 0.05f * w.Punch;
+            v.CameraDepth = BaseCameraDepth - 0.05f * speed01 * speed01 - 0.07f * boostVis - 0.05f * w.Punch - 0.06f * w.NitroKick;
             float bendNow = w.Track.CurveAt(p.Z + v.PlayerDistance) / 6f;
             float rollTarget = -(p.Lean * 1.6f + bendNow * 1.4f * speed01 + (p.Drifting ? p.DriftDir * 0.9f : 0f));
             if (p.SpinTime > 0f) rollTarget += Mathf.Sin(time * 22f) * 1.5f;
@@ -150,9 +155,16 @@ namespace DuskDrift
             }
             v.Update(p.Z - p.Length * 0.5f - v.PlayerDistance, CameraX, bump, camY);
 
-            float shake = w.Shake;
-            ShakeX = shake > 0f ? ((float)fx.NextDouble() - 0.5f) * 0.25f * shake : 0f;
-            ShakeY = shake > 0f ? ((float)fx.NextDouble() - 0.5f) * 0.25f * shake : 0f;
+            // Shake: impacts (w.Shake, decaying) plus a steady rumble from the nitro, rough ground and top speed.
+            // Smooth noise rather than white noise, so it shudders instead of flickering.
+            float rumble = 0.14f * boostVis + (p.OffRoad ? 0.18f * speed01 : 0f) + 0.03f * speed01 * speed01;
+            if (p.SpinTime > 0f) rumble += 0.1f;
+            if (w.CurrentPhase == RaceWorld.Phase.Countdown || p.Airborne) rumble = 0f;
+            float shake = Mathf.Min(1.2f, w.Shake + rumble);
+            float t = time * 38f;
+            ShakeX = (Mathf.PerlinNoise(t, 3.7f) - 0.5f) * 0.5f * shake;
+            ShakeY = (Mathf.PerlinNoise(9.1f, t) - 0.5f) * 0.5f * shake;
+            ShakeRoll = (Mathf.PerlinNoise(t * 0.7f, 21.3f) - 0.5f) * 2.4f * Mathf.Max(0f, w.Shake - 0.1f);
 
             // Horizon layers slide sideways through bends
             float moved = p.Distance - lastDistance;
@@ -175,6 +187,7 @@ namespace DuskDrift
             Traffic();
             Racers();
             Particles();
+            Skids();
 
             for (int n = v.DrawDistance - 1; n >= 0; n--)
             {
@@ -461,6 +474,18 @@ namespace DuskDrift
                 }
                 if (!r.IsPlayer && d < 80 * RoadTrack.SegLen)
                     Tags.Add(new NameTag { racer = r, x = carX, y = carTop + carW * 0.05f, alpha = Mathf.Clamp01(1.4f - d / (60f * RoadTrack.SegLen)) });
+            }
+        }
+
+        /// <summary>Tyre marks lying on the road behind drifting cars; they fade out over RaceWorld.SkidLife.</summary>
+        void Skids()
+        {
+            float range = 90f * RoadTrack.SegLen;
+            foreach (var m in World.Skids)
+            {
+                if (Dist(m.Z) > range) continue;
+                float a = 0.55f * Mathf.Clamp01(1f - m.Age / RaceWorld.SkidLife) * Mathf.Clamp01(m.Age * 12f + 0.3f);
+                Flat(skidId, m.Z, m.X, m.Width, m.Length, new Color(1f, 1f, 1f, a));
             }
         }
 

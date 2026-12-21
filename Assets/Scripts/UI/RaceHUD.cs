@@ -167,6 +167,7 @@ namespace DuskDrift
             Color text = pal.uiText, accent = pal.laneLine;
             bool countdown = world.CurrentPhase == RaceWorld.Phase.Countdown;
 
+            NitroScreenFX(W, H);
             NameTags(W, H);
             Gantry(W);
 
@@ -467,6 +468,35 @@ namespace DuskDrift
         /// recessed face, a sprung blade needle with its own shadow, a glass reflection, an LCD speed readout,
         /// and a row of shift lights over the top that fill up with revs and flash on the limiter.
         /// </summary>
+        /// <summary>
+        /// Screen effects for the nitro: glowing blue edges that pulse while it burns, and a white flash
+        /// that fades fast the moment it lights. Drawn first so the HUD stays on top.
+        /// </summary>
+        void NitroScreenFX(float W, float H)
+        {
+            if (frame == null) return;
+            float n = frame.Nitro01, kick = world.NitroKick;
+            if (n < 0.01f && kick < 0.01f) return;
+            var vig = T("nitroVignette", () =>
+            {
+                const int N = 64;
+                var cv = new PixelCanvas(N);
+                for (int y = 0; y < N; y++)
+                    for (int x = 0; x < N; x++)
+                    {
+                        float dx = (x + 0.5f) / N * 2f - 1f, dy = (y + 0.5f) / N * 2f - 1f;
+                        float d = Mathf.Sqrt(dx * dx + dy * dy) / 1.2f;
+                        float a = Mathf.Clamp01((d - 0.45f) / 0.55f);
+                        cv.Px[y * N + x] = new Color(1f, 1f, 1f, a * a);
+                    }
+                return cv;
+            });
+            float pulse = 0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 24f);
+            var edge = new Color(0.25f, 0.65f, 1f, Mathf.Clamp01(0.75f * n * pulse + 0.5f * kick));
+            Draw(new Rect(0f, 0f, W, H), vig, edge);
+            if (kick > 0.01f) Box(new Rect(0f, 0f, W, H), new Color(0.8f, 0.92f, 1f, 0.3f * kick * kick));
+        }
+
         void Dial(Vector2 c, float R, Racer car)
         {
             float speed01 = Mathf.Clamp01(Mathf.Abs(car.Speed) / Mathf.Max(1f, car.Spec.TopSpeed));
