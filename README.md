@@ -16,6 +16,7 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 - **Garage polish**: a workbench with a pegboard of tools stands beside the tyre stacks, and the camera pushes in and eases back out each time you change vehicle.
 - **Five-lane road** with bend warning signs, a start gantry, barriers and fog.
 - **Obstacles**: slow minivans and box trucks that change lanes, potholes that jolt you (the buggy and truck shrug them off better), and road-works zones that close one or two lanes with signs, barriers and cones.
+- **Swinging hazards**: Endless Castle has striped gantries across the road with **wrecking balls** that swing side to side (their shadow sweeps the road as a warning; a hit spins you and halves your speed, a shield bounces it off). Sunset Beach has **bomber planes** that fly across the road as you approach: each bomb shows a blinking red target, then bursts (spin) and leaves a smouldering crater (slows you). Dunes stay clear. Tuning lives in `Race/SwingHazards.cs`.
 - **Pickups**: coin lines (feed the boost tank), item boxes (Turbo, Overcharge, Oil Drop; cars further back get better items), shield orbs.
 - **Shield (Q)**: four seconds of protection; ram traffic and barriers out of the way. Recharges slowly or from orbs.
 - **Five AI rivals** that brake for bends, pick the clearest lane, dodge road works, grab items and use them, with a gentle catch-up.

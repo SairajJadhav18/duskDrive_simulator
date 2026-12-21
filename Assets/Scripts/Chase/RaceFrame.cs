@@ -15,7 +15,7 @@ namespace DuskDrift
     /// hazards, pickups, traffic, racers and effects painted far to near. Pure C#, so the same code feeds
     /// the Unity mesh and the offline preview tool.
     /// </summary>
-    public class RaceFrame
+    public partial class RaceFrame
     {
         public readonly QuadBuffer Q = new QuadBuffer();
         public readonly RoadView View;
@@ -108,6 +108,7 @@ namespace DuskDrift
             sparkId = Atlas.Add(PickupSprites.Spark());
             flameId = Atlas.Add(PickupSprites.Flame());
             bubbleId = Atlas.Add(PickupSprites.ShieldBubble());
+            InitSwingArt();
             Atlas.Build();
             Q.WhiteUV = Atlas.WhiteUV;
             if (world.Player != null) { lastDistance = world.Player.Distance; CameraX = world.Player.X; }
@@ -171,6 +172,7 @@ namespace DuskDrift
 
             Scenery();
             Hazards();
+            SwingLayer();
             Pickups();
             Traffic();
             Racers();

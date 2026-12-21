@@ -20,6 +20,8 @@ namespace DuskDrift
         public readonly List<Racer> Standings = new List<Racer>();
         public readonly List<TrafficCar> Traffic = new List<TrafficCar>();
         public readonly List<Hazard> Hazards = new List<Hazard>();
+        /// <summary>Wrecking balls (castle) and bomber planes (beach); see SwingHazards.cs.</summary>
+        public SwingHazards Swing;
         public readonly List<Pickup> Pickups = new List<Pickup>();
         public readonly List<RoadWorks> Works = new List<RoadWorks>();
         public readonly List<Particle> Particles = new List<Particle>();
@@ -52,6 +54,7 @@ namespace DuskDrift
             Track = track; Theme = theme;
             Rng = new System.Random(seed);
             BuildCourse(seed);
+            Swing = new SwingHazards(this, seed);
         }
 
         float R() => (float)Rng.NextDouble();
@@ -218,6 +221,7 @@ namespace DuskDrift
             StylePops.Clear(); Particles.Clear(); StyleCounts.Clear();
             foreach (var r in Racers) { r.ResetToSpawn(); r.InputEnabled = false; r.Z = Track.WrapZ(r.Distance); }
             foreach (var p in Pickups) { p.Active = true; p.Respawn = 0f; }
+            Swing?.Reset();
             Hazards.RemoveAll(h => h.Kind == HazardKind.Oil);
             foreach (var h in Hazards) { h.Down = false; h.FlyH = 0f; h.FlyX = 0f; }
             UpdateStandings();
@@ -265,6 +269,7 @@ namespace DuskDrift
                 RacerCollisions();
                 TrafficCollisions(dt);
                 HazardsAndPickups(dt);
+                Swing?.Step(dt);
                 WallSkims(dt);
             }
             StepParticles(dt);
