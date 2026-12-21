@@ -16,7 +16,9 @@ namespace DuskDrift
         public float bestLapRecord = -1f;
         /// <summary>Best finishing time on this track with this car before the current race (-1 if none).</summary>
         public float bestRaceRecord = -1f;
-        public System.Action OnRestart, OnContinue, OnGarage, OnResume;
+        public System.Action OnRestart, OnContinue, OnGarage, OnResume, OnSettings, OnMainMenu;
+        /// <summary>True while the settings screen is open over the pause menu.</summary>
+        public bool menuOpen;
 
         static readonly Color Cyan = new Color(0.32f, 0.90f, 1f);
         static readonly Color Pink = new Color(1f, 0.30f, 0.55f);
@@ -240,7 +242,7 @@ namespace DuskDrift
                     new GUIStyle(tiny) { alignment = TextAnchor.UpperCenter }, new Color(text.r, text.g, text.b, 0.75f));
 
             if (p.Finished) Results(W, H);
-            if (paused) PauseMenu(W, H);
+            if (paused && !menuOpen) PauseMenu(W, H);
         }
 
         bool JumpAhead(Racer p)
