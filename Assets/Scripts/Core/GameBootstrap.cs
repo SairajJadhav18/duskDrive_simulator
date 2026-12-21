@@ -23,6 +23,7 @@ namespace DuskDrift
         Camera cam;
         GarageScreen garage;
         MenuScreens menus;
+        GameAudio audio;
         RaceWorld world;
         RaceFrame frame;
         RaceRenderer raceRenderer;
@@ -65,6 +66,7 @@ namespace DuskDrift
             }
             cam.orthographic = true;
             cam.clearFlags = CameraClearFlags.SolidColor;
+            audio = GameAudio.Create();
 
             garage = new GameObject("Garage Screen").AddComponent<GarageScreen>();
             garage.Init(cam);
@@ -99,6 +101,9 @@ namespace DuskDrift
         {
             inTitle = false;
             inGarage = true;
+            audio.Unbind();
+            audio.Paused = false;
+            GameAudio.PlayMusic(MusicId.Menu);
             if (raceRoot != null) raceRoot.SetActive(false);
             garage.Show(true, car, level);
         }
@@ -108,6 +113,7 @@ namespace DuskDrift
             inGarage = false; inTitle = false;
             shownAt = Time.frameCount;      // ignore the key that closed the garage
             garage.Hide();
+            if (world != null) { audio.Bind(world); GameAudio.PlayMusic(level == LevelId.Beach ? MusicId.Beach : (level == LevelId.Sand ? MusicId.Dunes : MusicId.Castle)); }
             if (raceRoot != null) raceRoot.SetActive(true);
             if (raceRenderer != null && raceRenderer.Frame != null)
             {
@@ -147,7 +153,7 @@ namespace DuskDrift
                 };
                 world.AddRacer(r, i);
             }
-            var playerSpec = CarSpec.Get(car);
+            var playerSpec = CarSpec.Upgraded(car);
             var player = new Racer
             {
                 Name = playerName, IsPlayer = true, Spec = playerSpec, ArtId = carArt, Color = ThemePalette.Hex("#FFD166"),
@@ -174,6 +180,7 @@ namespace DuskDrift
             hud.OnSettings = () => { hud.menuOpen = true; menus.OpenSettings(() => hud.menuOpen = false); };
             hud.OnMainMenu = () => { menus.HideAll(); ShowTitle(); };
             raceSaved = false;
+            hud.reward = null;
 
             world.StartRace();
             ShowRace();
@@ -189,7 +196,9 @@ namespace DuskDrift
             world.Player.Input = new PlayerDriver();
             hud.bestRaceRecord = PlayerPrefs.GetFloat(BestRaceKey, -1f);
             raceSaved = false;
+            hud.reward = null;
             world.StartRace();
+            audio.Bind(world);
         }
 
         void NextTrack()
@@ -216,6 +225,7 @@ namespace DuskDrift
 
             if (!paused) world.Step(Time.deltaTime);
             raceRenderer.Paused = paused;
+            audio.Paused = paused;
             hud.paused = paused;
 
             // Save the best lap and best race time per track and car
@@ -223,6 +233,7 @@ namespace DuskDrift
             if (p.Finished && !raceSaved)
             {
                 raceSaved = true;
+                hud.reward = Progress.Settle(world, level);
                 float prev = PlayerPrefs.GetFloat(BestRaceKey, -1f);
                 if (prev < 0f || p.FinishTime < prev) { PlayerPrefs.SetFloat(BestRaceKey, p.FinishTime); PlayerPrefs.Save(); }
             }

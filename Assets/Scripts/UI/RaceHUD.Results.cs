@@ -146,7 +146,12 @@ namespace DuskDrift
             {
                 float cx = rewards.x + colW * col + 30f * s;
                 GUI.DrawTexture(new Rect(cx, rewards.center.y - icon / 2f, icon, icon), tex);
-                UiKit.Embossed(new Rect(cx + icon + 10f * s, rewards.y, colW - icon - 30f * s, rewardsH), value, rCount, Cream, k * 0.6f);
+                var vr = new Rect(cx + icon + 10f * s, rewards.y, colW - icon - 30f * s, rewardsH);
+                int old = rCount.fontSize;
+                float tw = rCount.CalcSize(new GUIContent(value)).x;
+                if (tw > vr.width) rCount.fontSize = Mathf.Max(10, Mathf.FloorToInt(old * vr.width / tw));
+                UiKit.Embossed(vr, value, rCount, Cream, k * 0.6f);
+                rCount.fontSize = old;
             }
             Reward(0, UiKit.Tex("coin", ResultsArt.Coin), "x" + Mathf.RoundToInt(p.Coins * count));
             Reward(1, UiKit.Tex("star", ResultsArt.Star), "x" + Mathf.RoundToInt(p.Style * count).ToString("N0"));
@@ -165,7 +170,7 @@ namespace DuskDrift
                 Color rc = r.IsPlayer ? BannerGold : Cream;
                 Label(new Rect(table.x + 48f * s, ry, 60f * s, rowH), (i + 1).ToString(), rRow, rc);
                 Label(new Rect(table.x + 90f * s, ry, 220f * s, rowH), r.Name, rRow, rc);
-                Label(new Rect(table.x + 250f * s, ry, 220f * s, rowH), CarSpec.Get(r.Spec.model).name, rRow, new Color(rc.r, rc.g, rc.b, 0.7f));
+                FitLabel(new Rect(table.x + 250f * s, ry, 190f * s, rowH), CarSpec.Get(r.Spec.model).name.Replace("MONSTER ", ""), rRow, new Color(rc.r, rc.g, rc.b, 0.7f));
                 Label(new Rect(table.x, ry, table.width - 20f * s, rowH), r.Finished ? FormatTime(r.FinishTime) : "racing…", rRowRight, rc);
             }
 
@@ -181,6 +186,7 @@ namespace DuskDrift
             if (UiKit.Button(contP, "CONTINUE", rButton, ButtonSkin.Green, k, Cream) && ready) OnContinue?.Invoke();
             if (UiKit.IconButton(garage, Glyph.Menu, ButtonSkin.Orange, k) && ready) OnGarage?.Invoke();
 
+            RewardCard(W, H, px, pw, py, t, k);
             GUI.matrix = oldMatrix;
             if (t > 0.6f)
                 Label(new Rect(0, Mathf.Min(H - 40f * s, (py + ph) * 1f + 10f * s), W, 30f * s),

@@ -24,6 +24,8 @@ namespace DuskDrift
         public readonly List<RoadWorks> Works = new List<RoadWorks>();
         public readonly List<Particle> Particles = new List<Particle>();
         public readonly List<StylePop> StylePops = new List<StylePop>();
+        /// <summary>How many times each kind of style move (NEAR MISS, DRIFT, SMASH, OVERTAKE...) the player pulled off this race.</summary>
+        public readonly Dictionary<string, int> StyleCounts = new Dictionary<string, int>();
         /// <summary>1 right after a near miss or skim, fading to 0: the camera kicks and speed lines burst.</summary>
         public float Punch;
         float wallSkim;
@@ -213,7 +215,7 @@ namespace DuskDrift
             holdTime = R(0.7f, 1.8f);   // nobody can anticipate the start
             CurrentPhase = Phase.Countdown;
             lastPlayerPlace = -1;
-            StylePops.Clear(); Particles.Clear();
+            StylePops.Clear(); Particles.Clear(); StyleCounts.Clear();
             foreach (var r in Racers) { r.ResetToSpawn(); r.InputEnabled = false; r.Z = Track.WrapZ(r.Distance); }
             foreach (var p in Pickups) { p.Active = true; p.Respawn = 0f; }
             Hazards.RemoveAll(h => h.Kind == HazardKind.Oil);
@@ -321,6 +323,7 @@ namespace DuskDrift
             if (text == "NEAR MISS" || text == "CLOSE CALL" || text == "WALL SKIM") Punch = 1f;
             if (points <= 0 || Player == null) return;
             Player.Style += points;
+            StyleCounts[text] = (StyleCounts.TryGetValue(text, out var n) ? n : 0) + 1;
             StylePops.Add(new StylePop { Text = text, Points = points });
             if (StylePops.Count > 4) StylePops.RemoveAt(0);
         }

@@ -62,6 +62,17 @@ namespace DuskDrift
             tagStyle = Make(20, TextAnchor.LowerCenter);
         }
 
+        /// <summary>Like Label, but shrinks the text until it fits the rect's width (never below 60%).</summary>
+        void FitLabel(Rect r, string text, GUIStyle st, Color c)
+        {
+            int size = st.fontSize;
+            var content = new GUIContent(text);
+            float w = st.CalcSize(content).x;
+            if (w > r.width && w > 0f) st.fontSize = Mathf.Max(Mathf.RoundToInt(size * 0.6f), Mathf.FloorToInt(size * r.width / w));
+            Label(r, text, st, c);
+            st.fontSize = size;
+        }
+
         void Label(Rect r, string text, GUIStyle st, Color c)
         {
             var old = st.normal.textColor;
@@ -193,7 +204,7 @@ namespace DuskDrift
             Underline(rx + 120f * s, 196f * s, 300f * s, accent);
 
             // ---- top centre: level name, then style points ----
-            if (!countdown)
+            if (!countdown && !p.Finished)      // the results panel shows the style total itself
             {
                 if (world.RaceTime < 3f)
                     Label(new Rect(0, 24f * s, W, 40f * s), world.Theme.name, center, new Color(text.r, text.g, text.b, Mathf.Clamp01(3f - world.RaceTime)));
