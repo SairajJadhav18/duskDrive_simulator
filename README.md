@@ -8,8 +8,12 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 
 ## What's in it
 
+- **Menus**: animated synth-sunset title screen (Play, Settings, Quit), a pause menu (Resume, Restart, Settings, Garage, Main menu) and a settings screen with master, music and effects volume, mouse steering on/off, mouse sensitivity and a controls cheat sheet. Settings are saved. Audio code reads `GameSettings.Music` and `GameSettings.Sfx`.
 - **Garage**: pick a racecar, dune buggy or monster truck on a lit turntable, with three models per class. The car spins a full 360° when you change it, and you can drag it round with the mouse. Stats sheet on the right (speed, braking, traction, power, weight), car cards along the bottom, track picker under the name.
 - **Three tracks**: Sunset Beach, Golden Dunes and Endless Castle (an original lantern-lit castle at night), each with its own sky, sun or moon, scrolling horizon layers, roadside scenery, hills and bends.
+- **Tunnels**: Golden Dunes has two rock tunnels and Endless Castle a gatehouse tunnel. Inside, the road is lit by ceiling lamps and wall strips, with a stepped stone portal at the mouth.
+- **Endless Castle is a point-to-point run**, not a loop: one long trip from the start line to a finish line (the HUD shows how far along you are instead of laps), with a **big jump** just before the finish. Hit the ramp fast and your car flies about a second and a half; traffic and hazards are cleared away so you can land clean, and you score BIG AIR style points.
+- **Garage polish**: a workbench with a pegboard of tools stands beside the tyre stacks, and the camera pushes in and eases back out each time you change vehicle.
 - **Five-lane road** with bend warning signs, a start gantry, barriers and fog.
 - **Obstacles**: slow minivans and box trucks that change lanes, potholes that jolt you (the buggy and truck shrug them off better), and road-works zones that close one or two lanes with signs, barriers and cones.
 - **Pickups**: coin lines (feed the boost tank), item boxes (Turbo, Overcharge, Oil Drop; cars further back get better items), shield orbs.
@@ -17,6 +21,9 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 - **Five AI rivals** that brake for bends, pick the clearest lane, dodge road works, grab items and use them, with a gentle catch-up.
 - **Lights-out start** with a random hold, 3 laps, live positions, lap and best-lap times (saved per track and car), results screen, pause, instant restart, autopilot cool-down lap.
 - **HUD** laid out like a rally game: position and lap top-left, times top-right, style points top-centre (drifts, near misses, overtakes, smashes), round minimap bottom-left, neon rev dial with gear and km/h bottom-right, rival name tags.
+
+- **Sound, all made in code** (no audio files, nothing to license): engine pitch follows the rev dial for you and nearby rivals, tyre squeal, gravel, boost whoosh, start-light beeps, coin and item pickups, crashes, lap chime, finish jingle, and a music loop for the menus and each track. M mutes.
+- **Progression**: races pay coins (place, coins grabbed, style, new stars). Spend them in the garage on the dune buggy and truck, extra models, and three-level engine, brake and tyre upgrades. Every track has three stars (podium, win, win with 1200 style points; each new star pays 100). Three daily challenges (easy, medium, hard) are the same all day and reset at midnight. Milestones (first win, near-miss counts) pay bonuses. The garage and results screen always show the cheapest thing still locked and how close you are.
 
 ## Controls
 
@@ -32,6 +39,7 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 | Pause | Esc | Start / Menu |
 | Garage | G | Y |
 | Change track | 1 2 3 or Tab | D-pad |
+| Mute | M | |
 
 Garage: A/D or click a card to change car, Q/E or the arrows under the car to change model, W/S to change track, drag the car to turn it, Enter to race, Esc to go back.
 
@@ -56,6 +64,7 @@ The road and sprites use an unlit shader found by name at runtime. In a standalo
 - **Tracks**: `Levels/LevelTheme` holds each level's colours, sky, horizon layers, layout (top-down control points that also drive the minimap), hills and scenery rules.
 - **Obstacles**: `Race/RaceWorld.BuildCourse` places road works, potholes, coins, item boxes, shield orbs and traffic.
 - **Bend physics**: `RaceWorld.Centrifugal` sets how hard bends throw you outwards.
+- **Tunnels and the jump**: `LevelTheme.tunnels` (segment ranges), `pointToPoint` and `finaleJump`; the ramp height is in `LevelKit.BuildTrack`, gravity and the launch cap in `Racer.Gravity` / `Racer.MaxLaunch`.
 
 ## How it works
 
@@ -67,7 +76,9 @@ The race is plain C# (`Race/*`, `Chase/RoadTrack`, `Chase/RoadView`, `Chase/Race
 |---|---|
 | `Core/GameBootstrap` | Garage, race setup, restart, track switch, pause, best laps |
 | `Core/GameInput` | Keyboard, mouse and gamepad reading |
-| `Core/CarSpec` | Car numbers and garage stats |
+| `Core/CarSpec` | Car numbers and garage stats (`Upgraded` applies the player's tune-ups) |
+| `Core/Progress` | Coins, unlocks, upgrades, stars, daily challenges, milestones and race payouts (all in PlayerPrefs) |
+| `Audio/Synth`, `Audio/GameAudio` | Builds every sound and music loop from maths, and plays them by watching the race |
 | `Race/RaceWorld` | Lights-out start, laps, standings, traffic, hazards, pickups, collisions, effects, style points |
 | `Race/Racer` | One car's driving model (steering against bends, drift, boost, shield, items) |
 | `Race/AIDriver`, `Race/PlayerDriver` | Who drives a car |
@@ -80,7 +91,7 @@ The race is plain C# (`Race/*`, `Chase/RoadTrack`, `Chase/RoadView`, `Chase/Race
 | `Art/CarArt`, `Art/CarArtCatalog` | Baked car sprites: loading, frame lookup, the model list (the catalog is generated) |
 | `Levels/LevelTheme` | The three tracks |
 | `Art/*` | Pixel-art generators: billboards, horizon layers, voxel cars, pickups and hazards |
-| `UI/RaceHUD` | The race HUD |
+| `UI/RaceHUD` | The race HUD, results and the reward card (`RaceHUD.Reward`) |
 
 ## Car sprites
 
@@ -92,6 +103,5 @@ The cars live in `Assets/Resources/Cars` as PNG sheets with a `.bytes` extension
 
 ## Next steps
 
-1. **Audio**: engine pitch from the rev dial, drift screech, boost whoosh, impacts, a soundtrack per track
-2. **Juice**: URP Bloom on the castle lanterns, speed lines while boosting
-3. **Title screen** and a time-trial mode with a ghost
+1. **Juice**: URP Bloom on the castle lanterns, speed lines while boosting
+2. **Title screen** and a time-trial mode with a ghost

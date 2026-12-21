@@ -16,7 +16,9 @@ namespace DuskDrift
         public float bestLapRecord = -1f;
         /// <summary>Best finishing time on this track with this car before the current race (-1 if none).</summary>
         public float bestRaceRecord = -1f;
-        public System.Action OnRestart, OnContinue, OnGarage, OnResume;
+        public System.Action OnRestart, OnContinue, OnGarage, OnResume, OnSettings, OnMainMenu;
+        /// <summary>True while the settings screen is open over the pause menu.</summary>
+        public bool menuOpen;
 
         static readonly Color Cyan = new Color(0.32f, 0.90f, 1f);
         static readonly Color Pink = new Color(1f, 0.30f, 0.55f);
@@ -58,6 +60,17 @@ namespace DuskDrift
             gearStyle = Make(58, TextAnchor.MiddleCenter);
             speedStyle = Make(64, TextAnchor.MiddleCenter);
             tagStyle = Make(20, TextAnchor.LowerCenter);
+        }
+
+        /// <summary>Like Label, but shrinks the text until it fits the rect's width (never below 60%).</summary>
+        void FitLabel(Rect r, string text, GUIStyle st, Color c)
+        {
+            int size = st.fontSize;
+            var content = new GUIContent(text);
+            float w = st.CalcSize(content).x;
+            if (w > r.width && w > 0f) st.fontSize = Mathf.Max(Mathf.RoundToInt(size * 0.6f), Mathf.FloorToInt(size * r.width / w));
+            Label(r, text, st, c);
+            st.fontSize = size;
         }
 
         void Label(Rect r, string text, GUIStyle st, Color c)
@@ -164,8 +177,18 @@ namespace DuskDrift
             Label(new Rect(x0 + (place >= 10 ? 150f : 82f) * s, 30f * s, 200f * s, 60f * s), Ordinal(place), mid, accent);
             Label(new Rect(x0 + (place >= 10 ? 150f : 82f) * s, 70f * s, 200f * s, 60f * s), "/" + world.Racers.Count, mid, new Color(text.r, text.g, text.b, 0.7f));
             Underline(x0, 146f * s, 300f * s, accent);
-            Label(new Rect(x0, 156f * s, 300f * s, 50f * s), "LAP", small, new Color(text.r, text.g, text.b, 0.7f));
-            Label(new Rect(x0 + 60f * s, 146f * s, 300f * s, 70f * s), $"{Mathf.Clamp(p.Lap, 1, world.TotalLaps)}/{world.TotalLaps}", big, text);
+            if (world.Track.Open)
+            {
+                // A point-to-point run has no laps: show how far along it you are
+                int pct = Mathf.Clamp(Mathf.FloorToInt(Mathf.Max(0f, p.Distance) / world.Track.Length * 100f), 0, 100);
+                Label(new Rect(x0, 156f * s, 300f * s, 50f * s), "COURSE", small, new Color(text.r, text.g, text.b, 0.7f));
+                Label(new Rect(x0 + 130f * s, 146f * s, 300f * s, 70f * s), p.Finished ? "FINISH" : pct + "%", big, text);
+            }
+            else
+            {
+                Label(new Rect(x0, 156f * s, 300f * s, 50f * s), "LAP", small, new Color(text.r, text.g, text.b, 0.7f));
+                Label(new Rect(x0 + 60f * s, 146f * s, 300f * s, 70f * s), $"{Mathf.Clamp(p.Lap, 1, world.TotalLaps)}/{world.TotalLaps}", big, text);
+            }
             Underline(x0, 218f * s, 300f * s, accent);
             Label(new Rect(x0, 228f * s, 300f * s, 40f * s), $"COINS  {p.Coins}", small, Gold);
 
@@ -181,7 +204,7 @@ namespace DuskDrift
             Underline(rx + 120f * s, 196f * s, 300f * s, accent);
 
             // ---- top centre: level name, then style points ----
-            if (!countdown)
+            if (!countdown && !p.Finished)      // the results panel shows the style total itself
             {
                 if (world.RaceTime < 3f)
                     Label(new Rect(0, 24f * s, W, 40f * s), world.Theme.name, center, new Color(text.r, text.g, text.b, Mathf.Clamp01(3f - world.RaceTime)));
@@ -218,6 +241,8 @@ namespace DuskDrift
                 Label(centre, "OIL!", huge, new Color(0.75f, 0.55f, 1f));
             else if (!p.Finished && !countdown && p.Lap == world.TotalLaps && world.RaceTime - p.LapStartTime < 2.5f && world.TotalLaps > 1)
                 Label(centre, "FINAL LAP", huge, Pink);
+            else if (!countdown && !p.Finished && JumpAhead(p) && Mathf.Repeat(Time.unscaledTime, 0.6f) < 0.4f)
+                Label(new Rect(0f, H * 0.30f, W, 60f * s), "BIG JUMP AHEAD", center, new Color(1f, 0.82f, 0.12f));
             else if (!countdown && WorksAhead(p) && Mathf.Repeat(Time.unscaledTime, 0.6f) < 0.4f)
                 Label(new Rect(0f, H * 0.30f, W, 60f * s), "ROAD WORKS AHEAD", center, new Color(1f, 0.78f, 0.12f));
 
@@ -228,7 +253,14 @@ namespace DuskDrift
                     new GUIStyle(tiny) { alignment = TextAnchor.UpperCenter }, new Color(text.r, text.g, text.b, 0.75f));
 
             if (p.Finished) Results(W, H);
-            if (paused) PauseMenu(W, H);
+            if (paused && !menuOpen) PauseMenu(W, H);
+        }
+
+        bool JumpAhead(Racer p)
+        {
+            if (!world.Track.HasJump || p.Airborne) return false;
+            float d = world.Track.DeltaZ(p.Z, world.Track.JumpLipZ);
+            return d > 0f && d < 14000f;
         }
 
         bool WorksAhead(Racer p)
@@ -591,6 +623,7 @@ namespace DuskDrift
             for (int pass = 0; pass < 2; pass++)
                 for (int i = 0; i < path.Length; i += 4)
                 {
+                    if (world.Track.Open && i + 4 >= path.Length) break;     // an open run does not join back up
                     var a = P(path[i]); var b = P(path[(i + 4) % path.Length]);
                     cv.Line(a.x, a.y, b.x, b.y, pass == 0 ? 9f : 5f, pass == 0 ? new Color(0f, 0f, 0f, 0.6f) : new Color(1f, 1f, 1f, 0.9f));
                 }
@@ -602,6 +635,18 @@ namespace DuskDrift
             var st = P(path[0]);
             cv.Disc(st.x, st.y, 5f, Color.white);
             cv.Disc(st.x, st.y, 3f, new Color(0.1f, 0.1f, 0.1f));
+            if (world.Track.Open)
+            {
+                // finish flag at the far end, and the jump as a yellow dot
+                var fin = P(path[path.Length - 1]);
+                cv.Disc(fin.x, fin.y, 6f, Color.white);
+                cv.Disc(fin.x, fin.y, 3.5f, new Color(0.9f, 0.1f, 0.15f));
+                if (world.Track.HasJump)
+                {
+                    var jp = P(path[Mathf.Min(path.Length - 1, world.Track.SegmentAt(world.Track.JumpLipZ))]);
+                    cv.Disc(jp.x, jp.y, 4f, new Color(1f, 0.82f, 0.12f));
+                }
+            }
             if (mapTex != null) Destroy(mapTex);
             mapTex = cv.ToTexture(false, true);
             mapFor = world;

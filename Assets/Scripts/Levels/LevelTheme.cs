@@ -24,6 +24,13 @@ namespace DuskDrift
 
     public enum SunStyle { None, Sunset, HighSun, BloodMoon }
 
+    /// <summary>A stretch of road in whole segments.</summary>
+    public struct SegRange
+    {
+        public int start, length;
+        public SegRange(int start, int length) { this.start = start; this.length = length; }
+    }
+
     /// <summary>Everything that makes one level look and drive different.</summary>
     public class LevelTheme
     {
@@ -42,6 +49,13 @@ namespace DuskDrift
         public int segments = 2800;
         public float curveStrength = 8f;
         public RoadTrack.Hill[] hills;
+
+        /// <summary>A point-to-point run instead of a loop: one trip from the start line to a finish line at the far end.</summary>
+        public bool pointToPoint;
+        /// <summary>Tunnels the road runs through (segment ranges, away from the start and finish).</summary>
+        public SegRange[] tunnels;
+        /// <summary>Big jump just before the finish (point-to-point levels only).</summary>
+        public bool finaleJump;
 
         public SceneryRule[] rules;
         public int signStart = 3;           // sprite index of the left-bend sign (the right-bend sign follows)
@@ -132,7 +146,8 @@ namespace DuskDrift
                 roadLight = H("#5E4C48"), roadDark = H("#574541"),
                 rumbleA = H("#E4572E"), rumbleB = H("#FFF1D6"), lane = H("#FFD166"),
                 wallLight = H("#C98A52"), wallDark = H("#B0733F"), wallTop = H("#F0CE9A"),
-                fog = H("#F6D9A6"), fogDensity = 4f
+                fog = H("#F6D9A6"), fogDensity = 4f,
+                tunnelWallA = H("#9C5B34"), tunnelWallB = H("#8A4D2B"), tunnelCeil = H("#6E3B20"), tunnelLamp = H("#FFE2A0"), tunnelFog = H("#1E0F08")
             },
             skyTop = H("#3F8FE2"), skyMid = H("#8EC9F2"), skyHorizon = H("#FBE5B8"),
             sun = SunStyle.HighSun, sunTop = H("#FFFBE0"), sunBottom = H("#FFE9A0"), sunGlow = H("#FFF3C0"),
@@ -151,6 +166,7 @@ namespace DuskDrift
                 new Vector2(-34, 28), new Vector2(-28, 6), new Vector2(-40, -8), new Vector2(-26, -22)
             },
             segments = 3200, curveStrength = 8.5f,
+            tunnels = new[] { new SegRange(620, 260), new SegRange(2150, 170) },
             hills = new[]
             {
                 new RoadTrack.Hill { amplitude = 4200, waves = 6, phase = 1.2f },
@@ -181,7 +197,8 @@ namespace DuskDrift
                 roadLight = H("#3E2833"), roadDark = H("#36222C"),
                 rumbleA = H("#C1272D"), rumbleB = H("#E9D8B4"), lane = H("#F2B544"),
                 wallLight = H("#5E2029"), wallDark = H("#4A1820"), wallTop = H("#A34838"),
-                fog = H("#3A0A16"), fogDensity = 5f
+                fog = H("#3A0A16"), fogDensity = 5f,
+                tunnelWallA = H("#4B2A36"), tunnelWallB = H("#3C202B"), tunnelCeil = H("#2A121C"), tunnelLamp = H("#FFB454"), tunnelFog = H("#0A0206")
             },
             skyTop = H("#05010A"), skyMid = H("#240510"), skyHorizon = H("#5E0E1E"),
             sun = SunStyle.BloodMoon, sunTop = H("#F0505C"), sunBottom = H("#8F1B2C"), sunGlow = H("#E63946"),
@@ -192,17 +209,21 @@ namespace DuskDrift
                 Layer(HorizonKind.CastleFar, 0.0003f, "#3A0D1A", "#5C1426", "#FFB454"),
                 Layer(HorizonKind.CastleNear, 0.0007f, "#14030B", "#240713", "#FF5A36")
             },
+            // Not a loop: one long run up through the castle grounds, a tunnel under the keep, and a big jump near the end
             layout = new[]
             {
-                new Vector2(0, -20), new Vector2(24, -18), new Vector2(36, -4), new Vector2(26, 10), new Vector2(40, 24),
-                new Vector2(24, 38), new Vector2(0, 32), new Vector2(-10, 44), new Vector2(-32, 38), new Vector2(-38, 16),
-                new Vector2(-22, 2), new Vector2(-36, -12), new Vector2(-20, -22)
+                new Vector2(0, -60), new Vector2(2, -40), new Vector2(20, -30), new Vector2(34, -12), new Vector2(22, 4),
+                new Vector2(2, 6), new Vector2(-18, 16), new Vector2(-30, 34), new Vector2(-14, 50), new Vector2(10, 56),
+                new Vector2(32, 66), new Vector2(40, 86), new Vector2(22, 100), new Vector2(0, 104), new Vector2(-14, 118),
+                new Vector2(-12, 140)
             },
-            segments = 3000, curveStrength = 9f,
+            pointToPoint = true, finaleJump = true,
+            tunnels = new[] { new SegRange(2200, 300) },
+            segments = 4800, curveStrength = 9f,
             hills = new[]
             {
-                new RoadTrack.Hill { amplitude = 4600, waves = 7, phase = 0.9f },
-                new RoadTrack.Hill { amplitude = 1500, waves = 15, phase = 2.4f }
+                new RoadTrack.Hill { amplitude = 4600, waves = 11, phase = 0.9f },
+                new RoadTrack.Hill { amplitude = 1500, waves = 24, phase = 2.4f }
             },
             rules = new[]
             {
@@ -226,8 +247,8 @@ namespace DuskDrift
     {
         // Index map shared by all levels: 0 start arch, 1 sign (left bend), 2 sign (right bend),
         // 3 road-works sign, 4 and 11 lane-closed signs, 5-10 scenery
-        public const int Arch = 0, SignLeft = 1, SignRight = 2, RoadWorksSign = 3, MergeLeft = 4, MergeRight = 11;
-        public const int KitSize = 12;
+        public const int Arch = 0, SignLeft = 1, SignRight = 2, RoadWorksSign = 3, MergeLeft = 4, MergeRight = 11, JumpSign = 12;
+        public const int KitSize = 13;
 
         public static Billboard[] Build(LevelTheme t, int seed)
         {
@@ -275,16 +296,30 @@ namespace DuskDrift
             kit[RoadWorksSign] = B(PickupSprites.RoadWorksSign(), 900f);
             kit[MergeLeft] = B(PickupSprites.MergeSign(-1), 900f);
             kit[MergeRight] = B(PickupSprites.MergeSign(1), 900f);
+            kit[JumpSign] = B(PickupSprites.JumpSign(), 1000f);
             return kit;
         }
 
         /// <summary>The road itself plus its signs and roadside scenery.</summary>
         public static RoadTrack BuildTrack(LevelTheme t, int seed)
         {
-            var track = RoadTrack.FromLayout(t.layout, t.segments, t.curveStrength, t.hills);
+            var track = RoadTrack.FromLayout(t.layout, t.segments, t.curveStrength, t.hills, t.pointToPoint);
             var rng = new System.Random(seed * 17 + 3);
             float R() => (float)rng.NextDouble();
             int N = track.Count;
+
+            if (t.tunnels != null)
+                foreach (var tn in t.tunnels) track.AddTunnel(tn.start, tn.length);
+            const int rampSegs = 9;
+            int lip = N - 190;
+            if (t.finaleJump && t.pointToPoint)
+            {
+                track.AddJump(lip, rampSegs, 1100f);
+                // Warning signs on both sides, then chevrons at the foot of the ramp
+                foreach (int back in new[] { 70, 45, 22 })
+                    foreach (float side in new[] { -1.75f, 1.75f })
+                        track.AddScenery(lip - rampSegs - back, new SceneryItem { sprite = JumpSign, offset = side, scale = 1f });
+            }
 
             track.AddScenery(0, new SceneryItem { sprite = Arch, offset = 0f, scale = 1f });
 
@@ -293,6 +328,7 @@ namespace DuskDrift
             for (int i = 20; i < N - 20; i++)
             {
                 if (cooldown > 0) { cooldown--; continue; }
+                if (track.IsTunnel(track.Wrap(i - 38)) || track.IsTunnel(i)) continue;
                 float c = track.Curve[i];
                 if (Mathf.Abs(c) > 4.5f && Mathf.Abs(track.Curve[Mathf.Max(0, i - 25)]) < 2.5f)
                 {
@@ -309,6 +345,7 @@ namespace DuskDrift
                 foreach (float side in new[] { -1f, 1f })
                 {
                     if (R() < 0.15f) continue;
+                    if (track.IsTunnel(i)) continue;
                     float pick = R() * total;
                     SceneryRule rule = t.rules[t.rules.Length - 1];
                     foreach (var r in t.rules) { pick -= r.weight; if (pick <= 0f) { rule = r; break; } }

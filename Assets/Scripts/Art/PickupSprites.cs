@@ -189,6 +189,26 @@ namespace DuskDrift
             return cv;
         }
 
+        /// <summary>Warning sign before the big jump: a yellow diamond with a ramp and a car mid-leap.</summary>
+        public static PixelCanvas JumpSign()
+        {
+            var cv = new PixelCanvas(64) { Wrap = false };
+            Color yellow = new Color(1f, 0.82f, 0.12f), ink = new Color(0.1f, 0.09f, 0.12f), pole = new Color(0.35f, 0.36f, 0.42f);
+            cv.Ellipse(32, 1.5f, 8, 2f, 0, A(Color.black, 0.3f));
+            cv.Rect(30, 0, 33, 20, pole);
+            // diamond board
+            cv.Poly(new[] { new Vector2(32, 21), new Vector2(61, 40), new Vector2(32, 62), new Vector2(3, 40) }, ink);
+            cv.Poly(new[] { new Vector2(32, 24), new Vector2(57, 40), new Vector2(32, 58), new Vector2(7, 40) }, yellow);
+            // ramp wedge and a little car in the air above it
+            cv.Poly(new[] { new Vector2(14, 31), new Vector2(34, 31), new Vector2(34, 41) }, ink);
+            cv.Rect(30, 47, 44, 50, ink);
+            cv.Rect(33, 50, 40, 53, ink);
+            cv.Disc(33, 46, 2.4f, ink); cv.Disc(42, 46, 2.4f, ink);
+            // speed marks under the car
+            cv.Rect(44, 41, 50, 41, ink); cv.Rect(46, 38, 51, 38, ink);
+            return cv;
+        }
+
         // ---------------- effects ----------------
 
         public static PixelCanvas Smoke()
