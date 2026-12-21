@@ -12,7 +12,7 @@ namespace DuskDrift
     {
         enum Mode { None, Title, Settings }
 
-        public System.Action OnPlay, OnQuit, OnStory;
+        public System.Action OnPlay, OnTimeTrial, OnQuit, OnStory;
 
         /// <summary>True while the title or settings screen is showing.</summary>
         public bool Active => mode != Mode.None;
@@ -79,6 +79,7 @@ namespace DuskDrift
 
         // ---------------- keyboard / gamepad ----------------
 
+        const int TitleRows = 5;      // play, time trial, story, settings, quit
         const int SettingsRows = 7;   // master, music, sfx, mouse steering, mouse sensitivity, driver name, back
 
         void Update()
@@ -87,7 +88,7 @@ namespace DuskDrift
             int v = GameInput.MenuVertical(), h = GameInput.MenuHorizontal();
             if (mode == Mode.Title)
             {
-                titleRow = (titleRow + v + 4) % 4;
+                titleRow = (titleRow + v + TitleRows) % TitleRows;
                 if (GameInput.ConfirmPressed()) ChooseTitle(titleRow);
                 return;
             }
@@ -112,8 +113,9 @@ namespace DuskDrift
         {
             titleRow = i;
             if (i == 0) Defer(() => OnPlay?.Invoke());      // the caller hides the title once the screen has faded out
-            else if (i == 1) Defer(() => OnStory?.Invoke());
-            else if (i == 2) OpenSettings();
+            else if (i == 1) Defer(() => OnTimeTrial?.Invoke());
+            else if (i == 2) Defer(() => OnStory?.Invoke());
+            else if (i == 3) OpenSettings();
             else Defer(() => OnQuit?.Invoke());
         }
 
@@ -266,11 +268,11 @@ namespace DuskDrift
             var tag = new Rect(0, drift.y + 150f * s, W, 40f * s);
             UiKit.Embossed(tag, "ARCADE CHASE RACER", tagline, Color.Lerp(Gold, Cream, 0.4f), k);
 
-            float bw = 480f * s, bh = 76f * s, gap = 14f * s;
+            float bw = 480f * s, bh = 64f * s, gap = 10f * s;
             float x = (W - bw) / 2f, y = H * 0.585f;
-            string[] names = { "PLAY", "STORY", "SETTINGS", "QUIT" };
-            ButtonSkin[] skins = { ButtonSkin.Green, ButtonSkin.Pink, ButtonSkin.Steel, ButtonSkin.Orange };
-            for (int i = 0; i < 4; i++)
+            string[] names = { "PLAY", "TIME TRIAL", "STORY", "SETTINGS", "QUIT" };
+            ButtonSkin[] skins = { ButtonSkin.Green, ButtonSkin.Pink, ButtonSkin.Steel, ButtonSkin.Steel, ButtonSkin.Orange };
+            for (int i = 0; i < TitleRows; i++)
             {
                 // buttons fly in one after another
                 float slideI = EaseOut(Mathf.Clamp01((t - 0.25f - 0.12f * i) / 0.6f));

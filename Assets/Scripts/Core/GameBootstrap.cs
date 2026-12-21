@@ -33,6 +33,9 @@ namespace DuskDrift
         string carArt;
         LevelId level = LevelId.Beach;
         bool inGarage, inTitle, paused;
+        bool timeTrial;
+        TimeTrialState tt;
+        TimeTrialHUD ttHud;
         int shownAt = -1;
 
         /// <summary>
@@ -76,6 +79,7 @@ namespace DuskDrift
 
             menus = new GameObject("Menus").AddComponent<MenuScreens>();
             menus.OnPlay = PlayPressed;
+            menus.OnTimeTrial = TimeTrialPressed;
             menus.OnStory = StoryPressed;
             menus.OnQuit = QuitGame;
             ShowTitle();
@@ -85,12 +89,21 @@ namespace DuskDrift
         void PlayPressed()
         {
             if (cut.Busy) return;
+            timeTrial = false;
             cut.Run(() =>
             {
                 menus.HideAll();
                 if (PlayerPrefs.GetInt(Cutscene.IntroSeenKey, 0) == 0) cut.PlayIntro(ShowGarage);
                 else ShowGarage();
             });
+        }
+
+        // TIME TRIAL: straight to the garage (no story), then a solo run against your best ghost
+        void TimeTrialPressed()
+        {
+            if (cut.Busy) return;
+            timeTrial = true;
+            cut.Run(() => { menus.HideAll(); ShowGarage(); });
         }
 
         void StoryPressed()
@@ -154,14 +167,15 @@ namespace DuskDrift
 
             // Rivals line up ahead, the player starts at the back of the grid: more overtakes, more fun
             var colors = theme.palette.cars;
-            for (int i = 0; i < rivals; i++)
+            int rivalCount = timeTrial ? 0 : rivals;
+            for (int i = 0; i < rivalCount; i++)
             {
                 var model = (CarModel)(i % CarSpec.Count);
                 // Rivals drive the other models of their class, so nobody looks like the player
                 var pool = CarArtCatalog.ForClass(model);
                 string artId = pool[(i / CarSpec.Count + 1) % pool.Length];
                 if (artId == carArt) artId = pool[(i / CarSpec.Count + 2) % pool.Length];
-                float skill = rivals <= 1 ? aiSkillRange.y : Mathf.Lerp(aiSkillRange.y, aiSkillRange.x, i / (float)(rivals - 1));
+                float skill = rivalCount <= 1 ? aiSkillRange.y : Mathf.Lerp(aiSkillRange.y, aiSkillRange.x, i / (float)(rivalCount - 1));
                 var ai = new AIDriver(skill, levelSeed * 13 + i);
                 var r = new Racer
                 {
@@ -180,8 +194,17 @@ namespace DuskDrift
                 Input = new PlayerDriver(),
                 Autopilot = new AIDriver(0.95f, 999) { RubberBand = false }
             };
-            world.AddRacer(player, rivals);
+            world.AddRacer(player, rivalCount);
             player.Impact += strength => world.Shake = Mathf.Max(world.Shake, strength);
+
+            tt = null;
+            if (timeTrial)
+            {
+                // A clean lap: no traffic, no random item boxes or shield orbs (coins stay, they fuel the boost)
+                world.Traffic.Clear();
+                world.Pickups.RemoveAll(pk => pk.Kind != PickupKind.Coin);
+                tt = new TimeTrialState(world, level, car, carArt, playerSpec);
+            }
 
             raceRoot = new GameObject("Race");
             var view = new RoadView(track);
@@ -193,14 +216,23 @@ namespace DuskDrift
             hud.frame = frame;
             hud.bestLapRecord = PlayerPrefs.GetFloat(BestKey, -1f);
             hud.bestRaceRecord = PlayerPrefs.GetFloat(BestRaceKey, -1f);
+            hud.timeTrial = timeTrial;
             hud.OnRestart = Restart;
-            hud.OnContinue = NextTrack;
+            hud.OnContinue = timeTrial ? (System.Action)Restart : NextTrack;
             hud.OnGarage = () => { paused = false; ShowGarage(); };
             hud.OnResume = () => paused = false;
             hud.OnSettings = () => { hud.menuOpen = true; menus.OpenSettings(() => hud.menuOpen = false); };
             hud.OnMainMenu = () => { menus.HideAll(); ShowTitle(); };
             raceSaved = false;
             hud.reward = null;
+            if (timeTrial)
+            {
+                ttHud = raceRoot.AddComponent<TimeTrialHUD>();
+                ttHud.state = tt;
+                ttHud.OnRetry = Restart;
+                ttHud.OnGarage = hud.OnGarage;
+                ttHud.OnMainMenu = hud.OnMainMenu;
+            }
 
             world.StartRace();
             ShowRace();
@@ -249,7 +281,7 @@ namespace DuskDrift
             int cycle = GameInput.LevelCycle();
             if (cycle != 0) { level = (LevelId)(((int)level + cycle + LevelThemes.Count) % LevelThemes.Count); BuildRace(); return; }
             if (GameInput.RestartPressed()) Restart();
-            if (world.Player.Finished && GameInput.ConfirmPressed()) { NextTrack(); return; }
+            if (world.Player.Finished && GameInput.ConfirmPressed()) { if (timeTrial) Restart(); else NextTrack(); return; }
             if (GameInput.PausePressed()) paused = !paused;
 
             // Big jump: the game drops into slow motion while the car is in the air and eases back on landing. Only in the live race:
@@ -264,6 +296,12 @@ namespace DuskDrift
 
             // Save the best lap and best race time per track and car
             var p = world.Player;
+            if (timeTrial)
+            {
+                // A time trial pays nothing and keeps its own records (TimeTrialState), so it never touches the race bests
+                raceSaved = raceSaved || p.Finished;
+                return;
+            }
             if (p.Finished && !raceSaved)
             {
                 raceSaved = true;

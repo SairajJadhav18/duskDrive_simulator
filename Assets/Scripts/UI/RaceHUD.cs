@@ -174,9 +174,12 @@ namespace DuskDrift
             // ---- top left: position and lap ----
             float x0 = 44f * s;
             int place = world.PlaceOf(p);
-            Label(new Rect(x0, 10f * s, 300f * s, 140f * s), place.ToString(), posStyle, text);
-            Label(new Rect(x0 + (place >= 10 ? 150f : 82f) * s, 30f * s, 200f * s, 60f * s), Ordinal(place), mid, accent);
-            Label(new Rect(x0 + (place >= 10 ? 150f : 82f) * s, 70f * s, 200f * s, 60f * s), "/" + world.Racers.Count, mid, new Color(text.r, text.g, text.b, 0.7f));
+            if (!timeTrial)     // a time trial has nobody to place against: TimeTrialHUD draws its own tag here
+            {
+                Label(new Rect(x0, 10f * s, 300f * s, 140f * s), place.ToString(), posStyle, text);
+                Label(new Rect(x0 + (place >= 10 ? 150f : 82f) * s, 30f * s, 200f * s, 60f * s), Ordinal(place), mid, accent);
+                Label(new Rect(x0 + (place >= 10 ? 150f : 82f) * s, 70f * s, 200f * s, 60f * s), "/" + world.Racers.Count, mid, new Color(text.r, text.g, text.b, 0.7f));
+            }
             Underline(x0, 146f * s, 300f * s, accent);
             if (world.Track.Open)
             {
@@ -263,7 +266,7 @@ namespace DuskDrift
                     "W/S or MOUSE (L gas, R brake, steer to cursor)  ·  A/D steer  ·  SPACE drift  ·  SHIFT boost  ·  Q shield  ·  E item  ·  (in the air: Q spin · E roll · C tilt)  ·  R restart  ·  G garage  ·  ESC pause",
                     new GUIStyle(tiny) { alignment = TextAnchor.UpperCenter }, new Color(text.r, text.g, text.b, 0.75f));
 
-            if (p.Finished) { Celebrate(W, H, place); Results(W, H); }
+            if (p.Finished && !timeTrial) { Celebrate(W, H, place); Results(W, H); }
             if (paused && !menuOpen) PauseMenu(W, H);
         }
 
