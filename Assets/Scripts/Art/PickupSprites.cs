@@ -226,6 +226,20 @@ namespace DuskDrift
             return cv;
         }
 
+        /// <summary>A dark, soft-edged tyre streak, stretched along the road for skid marks.</summary>
+        public static PixelCanvas Skid()
+        {
+            var cv = new PixelCanvas(16) { Wrap = false };
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++)
+                {
+                    float d = Mathf.Abs(x + 0.5f - 8f) / 8f;
+                    float a = Mathf.Clamp01((1f - d) * 2.2f) * (0.8f + 0.2f * (((x * 7 + y * 3) % 5) / 4f));
+                    cv.Px[y * 16 + x] = new Color(0.04f, 0.04f, 0.05f, a);
+                }
+            return cv;
+        }
+
         public static PixelCanvas Spark()
         {
             var cv = new PixelCanvas(8) { Wrap = false };
