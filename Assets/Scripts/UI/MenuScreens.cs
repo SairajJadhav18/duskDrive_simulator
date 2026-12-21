@@ -12,7 +12,7 @@ namespace DuskDrift
     {
         enum Mode { None, Title, Settings }
 
-        public System.Action OnPlay, OnQuit;
+        public System.Action OnPlay, OnTimeTrial, OnQuit;
 
         /// <summary>True while the title or settings screen is showing.</summary>
         public bool Active => mode != Mode.None;
@@ -66,6 +66,7 @@ namespace DuskDrift
 
         // ---------------- keyboard / gamepad ----------------
 
+        const int TitleRows = 4;      // play, time trial, settings, quit
         const int SettingsRows = 6;   // master, music, sfx, mouse steering, mouse sensitivity, back
 
         void Update()
@@ -74,7 +75,7 @@ namespace DuskDrift
             int v = GameInput.MenuVertical(), h = GameInput.MenuHorizontal();
             if (mode == Mode.Title)
             {
-                titleRow = (titleRow + v + 3) % 3;
+                titleRow = (titleRow + v + TitleRows) % TitleRows;
                 if (GameInput.ConfirmPressed()) ChooseTitle(titleRow);
                 return;
             }
@@ -92,7 +93,8 @@ namespace DuskDrift
         {
             titleRow = i;
             if (i == 0) Defer(() => { HideAll(); OnPlay?.Invoke(); });
-            else if (i == 1) OpenSettings();
+            else if (i == 1) Defer(() => { HideAll(); OnTimeTrial?.Invoke(); });
+            else if (i == 2) OpenSettings();
             else Defer(() => OnQuit?.Invoke());
         }
 
@@ -245,11 +247,11 @@ namespace DuskDrift
             var tag = new Rect(0, drift.y + 150f * s, W, 40f * s);
             UiKit.Embossed(tag, "ARCADE CHASE RACER", tagline, Color.Lerp(Gold, Cream, 0.4f), k);
 
-            float bw = 480f * s, bh = 88f * s, gap = 18f * s;
-            float x = (W - bw) / 2f, y = H * 0.62f + (1f - slide) * H * 0.4f;
-            string[] names = { "PLAY", "SETTINGS", "QUIT" };
-            ButtonSkin[] skins = { ButtonSkin.Green, ButtonSkin.Steel, ButtonSkin.Orange };
-            for (int i = 0; i < 3; i++)
+            float bw = 480f * s, bh = 76f * s, gap = 12f * s;
+            float x = (W - bw) / 2f, y = H * 0.58f + (1f - slide) * H * 0.4f;
+            string[] names = { "PLAY", "TIME TRIAL", "SETTINGS", "QUIT" };
+            ButtonSkin[] skins = { ButtonSkin.Green, ButtonSkin.Pink, ButtonSkin.Steel, ButtonSkin.Orange };
+            for (int i = 0; i < TitleRows; i++)
             {
                 var r = new Rect(x, y + i * (bh + gap), bw, bh);
                 if (r.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseMove) titleRow = i;

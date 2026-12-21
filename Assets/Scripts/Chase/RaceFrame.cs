@@ -72,7 +72,9 @@ namespace DuskDrift
             for (int i = 0; i < kit.Length; i++) kitIds[i] = kit[i] != null ? Atlas.Add(kit[i].canvas) : -1;
 
             int px = CarArtCatalog.RacePx;
-            foreach (var r in world.Racers)
+            var withGhost = new List<Racer>(world.Racers);
+            if (world.Ghost != null) withGhost.Add(world.Ghost);
+            foreach (var r in withGhost)
             {
                 var art = CarArtCatalog.Resolve(r.Spec.model, r.ArtId);
                 racerArt[r] = art;
@@ -424,8 +426,11 @@ namespace DuskDrift
         void Racers()
         {
             float range = View.DrawDistance * RoadTrack.SegLen;
-            foreach (var r in World.Racers)
+            var all = World.Racers;
+            if (World.Ghost != null && World.GhostVisible) { all = new List<Racer>(all); all.Add(World.Ghost); }
+            foreach (var r in all)
             {
+                bool ghost = r == World.Ghost;
                 float d = Dist(r.Z);
                 if (d > range) continue;
                 var art = racerArt[r];
@@ -436,6 +441,7 @@ namespace DuskDrift
                 float yaw = r.SpinTime > 0f ? r.SpinAngle : r.Lean * 22f + (r.Drifting ? r.DriftDir * 14f : 0f);
                 int id = carFrames[art.Id][CarArtCatalog.RaceFrame(yaw)];
                 Color tint = r.HitFlash > 0f ? new Color(1f, 0.75f, 0.75f) : Color.white;
+                if (ghost) tint = new Color(0.65f, 0.9f, 1f, 0.45f);
                 float z = CarZ(r.Z, r.Length);
                 if (r.Air > 20f)
                 {
@@ -447,6 +453,7 @@ namespace DuskDrift
                 float carX = lastX, carW = lastW, carTop = lastY - carW * (1f - CarArtCatalog.RaceAnchor) + carW * (art.Height / CarArtCatalog.RaceMeters) * 1.25f;
                 z = r.Z - r.Length * 0.5f;
 
+                if (ghost) continue;
                 if (r.IsBoosting)
                     for (int s = -1; s <= 1; s += 2)
                     {

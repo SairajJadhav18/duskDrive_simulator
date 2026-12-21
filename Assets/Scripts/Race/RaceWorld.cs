@@ -30,6 +30,9 @@ namespace DuskDrift
         public float Punch;
         float wallSkim;
         public Racer Player { get; private set; }
+        /// <summary>Time trial: a replay car drawn translucent. Not in Racers, so it collides with nothing and is not ranked.</summary>
+        public Racer Ghost;
+        public bool GhostVisible;
 
         int laps = 3;
         /// <summary>Laps to win. A point-to-point level is always a single run.</summary>
