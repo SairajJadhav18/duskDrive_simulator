@@ -17,6 +17,7 @@ namespace DuskDrift
         public const string IntroSeenKey = "DuskDrift.IntroSeen";
         const int VW = 320, VH = 180;
         const float Pro = 6.6f;          // wake-up prologue before the old story starts
+        const float GateDx = 110f;       // how far past the car the tournament gate stands
         const float Hold = 9.5f;         // fireworks scene, inserted once the car is finished
         const float HoldAt = 29.9f;      // story time the story freezes at while the fireworks play
         const float IntroLength = 42f + Pro + Hold;
@@ -285,6 +286,7 @@ namespace DuskDrift
             return 1.9f;
         }
 
+        static float GroundYf(float wx) => 148f + 3f * Mathf.Sin(wx * 0.021f) + 1.5f * Mathf.Sin(wx * 0.07f + 2f);      // the same ground, not snapped to whole rows: things that move along it glide
         static float GroundY(float wx) => Mathf.Round(148f + 3f * Mathf.Sin(wx * 0.021f) + 1.5f * Mathf.Sin(wx * 0.07f + 2f));
 
         // ---------------- the desert ----------------
@@ -293,9 +295,6 @@ namespace DuskDrift
         static readonly Color[] cliffC = { K(0xd98a4c), K(0xa8484c), K(0x3e2050) };
         static readonly Color[] cliffHi = { K(0xeaa868), K(0xd06a60), K(0x57306a) };
         static readonly Color[] cliffLo = { K(0xb06838), K(0x82383f), K(0x2c1640) };
-
-        Texture2D sceneTex, skyTex; Color32[] sceneBuf, skyBuf;
-        Color[] skyA, skyB; float[] skyF;
 
         static int MesaTop(float wx)
         {
@@ -323,58 +322,288 @@ namespace DuskDrift
 
         static Color Lit(Color c, float k) => Color.Lerp(c, Color.white, k);
 
-        /// <summary>The backdrop painted pixel by pixel into two point-filtered textures: the sky (with sun) and the land (transparent above the skyline), so clouds can sit between them.
-        /// It samples world space through the camera zoom, so a push-in shows finer detail instead of magnified blocks.</summary>
-        void BuildScene(float cam, float tod, float zoom, float zfx0, float zfy0)
+        // ---- the backdrop ----
+        // Story shots: every parallax layer is its own texture, rebuilt only when its own whole-pixel offset (or the time of day) changes, and drawn shifted by the
+        // fractional part, so the camera glides at screen resolution instead of stepping a whole low-res pixel at a time. The sand and rock grain comes from
+        // tables built once. The wake-up close-up uses one hi-res bake instead (see PrologueScene), which the GPU zooms.
+
+        const int LW = 321, LH = 180, LHZ = 112, TabW = 1024;
+        class SceneLayer { public Texture2D tex; public Color32[] buf; public int off = int.MinValue; public float key = -99f; }
+        SceneLayer lyMesa, lyCliff, lyFar, lyMid, lyGnd;
+        Texture2D skyTex2, sunTex; Color32[] skyBuf2; float skyKey = -99f, sunKey = -99f;
+        byte[] gndTab, cliffTab;                    // grain classes for the near sand (rows 140..179) and weathering streaks for the canyon wall
+        static readonly Color32 Clear32 = new Color32(0, 0, 0, 0);
+
+        SceneLayer NewLayer()
         {
-            const int W = 320, H = 180, HZ = 112;
-            if (sceneTex == null)
+            var l = new SceneLayer { buf = new Color32[LW * LH] };
+            l.tex = new Texture2D(LW, LH, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            return l;
+        }
+
+        void BuildTables()
+        {
+            gndTab = new byte[TabW * 40];
+            for (int iw = 0; iw < TabW; iw++)
+                for (int r = 0; r < 40; r++)
+                {
+                    int y = 140 + r; byte c = 0;
+                    float rp = Mathf.Sin(iw * 0.22f + y * 0.9f + Mathf.Sin(iw * 0.045f + y * 0.2f) * 2.5f);
+                    if (rp > 0.9f) c = 1; else if (rp < -0.93f) c = 2;
+                    float h1 = Hs(iw * 1.31f + y * 17.7f);
+                    if (h1 > 0.985f) c = 3; else if (h1 < 0.012f) c = 4;
+                    if ((iw / 3 + y) % 23 == 0 && Hs(iw * 0.37f + y) > 0.55f) c = 5;
+                    gndTab[iw * 40 + r] = c;
+                }
+            cliffTab = new byte[TabW * 26];
+            for (int iw = 0; iw < TabW; iw++)
+                for (int r = 0; r < 26; r++) cliffTab[iw * 26 + r] = (byte)(Hs(iw * 0.5f + r * 11f) > 0.9f ? 1 : 0);
+        }
+
+        static Color32 C32(Color c) => new Color32((byte)Mathf.Clamp(Mathf.RoundToInt(c.r * 255f), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(c.g * 255f), 0, 255), (byte)Mathf.Clamp(Mathf.RoundToInt(c.b * 255f), 0, 255), 255);
+        static int Wrap(int i) => ((i % TabW) + TabW) % TabW;
+
+        void SkyAndSun(float tod)
+        {
+            float key = Mathf.Round(tod * 100f);
+            if (skyTex2 == null)
             {
-                sceneTex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-                skyTex = new Texture2D(W, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
-                sceneBuf = new Color32[W * H]; skyBuf = new Color32[W * H];
-                skyA = new Color[H]; skyB = new Color[H]; skyF = new float[H];
+                skyTex2 = new Texture2D(320, LH, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                skyBuf2 = new Color32[320 * LH];
             }
             Color top = Pal(skyTop, tod), hor = Pal(skyHor, tod);
+            if (key != skyKey)
+            {
+                skyKey = key;
+                const int Levels = 20;
+                for (int y = 0; y < LH; y++)
+                {
+                    float f = Mathf.Clamp01(y / (LHZ - 1f)); f = f * f * (3f - 2f * f);
+                    float q = f * Levels; int bq = Mathf.Min(Levels - 1, (int)q);
+                    Color32 ca = C32(Color.Lerp(top, hor, bq / (float)Levels)), cb = C32(Color.Lerp(top, hor, (bq + 1) / (float)Levels));
+                    float fr = q - bq;
+                    int row = (LH - 1 - y) * 320;
+                    for (int x = 0; x < 320; x++)
+                    {
+                        float th = (Bayer4[(y & 3) * 4 + (x & 3)] + 0.5f) / 16f;
+                        skyBuf2[row + x] = fr > th ? cb : ca;
+                    }
+                }
+                skyTex2.SetPixels32(skyBuf2); skyTex2.Apply();
+            }
+            // the sun is its own little sprite so it can glide at sub-pixel speed
             float arc = Mathf.Clamp(tod / 2.05f, -0.08f, 1f);
             float sx = 40f + tod * 110f, sy = 108f - 78f * Mathf.Sin(Mathf.PI * arc);
             float low = 1f - Mathf.Clamp01((108f - sy) / 50f);
-            Color sun = Color.Lerp(K(0xfff4c0), K(0xff6a3a), Mathf.Clamp01(tod / 2f * 0.6f + low * 0.55f));
-            Color core = Lit(sun, 0.4f), halo = Color.Lerp(sun, hor, 0.45f);
-            float sr = 12f + low * 3f, stripes = Mathf.Clamp01((low - 0.2f) / 0.5f);
-            const int Levels = 20;
-            float zmv = Mathf.Max(1f, zoom);
-            int dz = Mathf.Clamp(Mathf.RoundToInt(zmv), 1, 4);                        // finer texture detail when zoomed in
-            float[] wyRow = new float[H];
-            for (int y = 0; y < H; y++)
+            const int R = 30, SZ = 61;
+            if (sunTex == null) sunTex = new Texture2D(SZ, SZ, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            float skey = Mathf.Round(low * 50f) + key * 1000f;
+            if (skey != sunKey)
             {
-                float wy = (y + 0.5f - zfy0) / zmv + zfy0; wyRow[y] = wy;
-                float f = Mathf.Clamp01(wy / (HZ - 1f)); f = f * f * (3f - 2f * f);
-                float q = f * Levels; int b = Mathf.Min(Levels - 1, (int)q);
-                skyA[y] = Color.Lerp(top, hor, b / (float)Levels); skyB[y] = Color.Lerp(top, hor, (b + 1) / (float)Levels); skyF[y] = q - b;
+                sunKey = skey;
+                Color sun = Color.Lerp(K(0xfff4c0), K(0xff6a3a), Mathf.Clamp01(tod / 2f * 0.6f + low * 0.55f));
+                Color core = Lit(sun, 0.4f), halo = Color.Lerp(sun, hor, 0.45f);
+                float sr = 12f + low * 3f, stripes = Mathf.Clamp01((low - 0.2f) / 0.5f);
+                var px = new Color32[SZ * SZ];
+                for (int j = 0; j < SZ; j++)
+                    for (int i = 0; i < SZ; i++)
+                    {
+                        float dx = i - R, dy = j - R, dd = Mathf.Sqrt(dx * dx + dy * dy);
+                        Color32 c = Clear32;
+                        if (dd < sr)
+                        {
+                            float k = (dy - 2f) / 2.4f;
+                            bool cut = stripes > 0f && dy > 2f && (k - Mathf.Floor(k)) < (0.18f + 0.08f * Mathf.Floor(k)) * stripes;
+                            if (!cut) c = C32((dd < sr * 0.6f && dx + dy < 0f) ? core : sun);
+                        }
+                        else if (dd < sr + 14f)
+                        {
+                            float th = (Bayer4[(j & 3) * 4 + (i & 3)] + 0.5f) / 16f;
+                            if (0.55f * (1f - (dd - sr) / 14f) > th) { c = C32(halo); c.a = 153; }
+                        }
+                        px[(SZ - 1 - j) * SZ + i] = c;
+                    }
+                sunTex.SetPixels32(px); sunTex.Apply();
             }
+            Tex(skyTex2, 0f, 0f, 320f, LH, new Rect(0f, 0f, 1f, 1f), 1f);
+            Tex(sunTex, sx - R - 0.5f, sy - R - 0.5f, SZ, SZ, new Rect(0f, 0f, 1f, 1f), 1f);
+        }
+
+        /// <summary>Paints one layer's columns: top row per column, then everything below down to <paramref name="bottom"/> (nearer layers cover the rest).</summary>
+        void FillLayer(SceneLayer L, int bottom, System.Func<int, int> topOf, System.Func<int, int, int, Color32> pix)
+        {
+            for (int x = 0; x < LW; x++)
+            {
+                int top = Mathf.Clamp(topOf(x), 0, LH);
+                int lim = Mathf.Min(bottom, LH);
+                for (int y = 0; y < LH; y++)
+                    L.buf[(LH - 1 - y) * LW + x] = (y >= top && y < lim) ? pix(x, y, top) : Clear32;
+            }
+            L.tex.SetPixels32(L.buf); L.tex.Apply();
+        }
+
+        void StoryScene(float cam, float tod)
+        {
+            if (gndTab == null) BuildTables();
+            if (lyGnd == null) { lyMesa = NewLayer(); lyCliff = NewLayer(); lyFar = NewLayer(); lyMid = NewLayer(); lyGnd = NewLayer(); }
+            float tkey = Mathf.Round(tod * 100f);
+            Color hor = Pal(skyHor, tod);
+            SkyAndSun(tod);
+
+            // (the clouds, stars and birds are drawn by the caller between the sky and the land)
+            _storyHor = hor; _storyTod = tod; _storyKey = tkey; _storyCam = cam;
+        }
+
+        float _storyTod, _storyKey, _storyCam; Color _storyHor;
+
+        void StoryLand()
+        {
+            float cam = _storyCam, tod = _storyTod, tkey = _storyKey; Color hor = _storyHor;
             Color mesa = Color.Lerp(Pal(mesaC, tod), hor, 0.35f);
             Color cliff = Color.Lerp(Pal(cliffC, tod), hor, 0.12f), cHi = Color.Lerp(Pal(cliffHi, tod), hor, 0.12f), cLo = Color.Lerp(Pal(cliffLo, tod), hor, 0.12f);
             Color dF = Pal(duneFar, tod), dM = Pal(duneMid, tod), dN = Pal(duneNear, tod);
-            float camI = Mathf.Round(cam);
-            Color32 clear = new Color32(0, 0, 0, 0);
 
-            for (int x = 0; x < W; x++)
+            // --- mesas (parallax .06) ---
             {
-                float wx = (x + 0.5f - zfx0) / zmv + zfx0;
-                float wxM = wx + camI * 0.06f, wxC = wx + camI * 0.16f;
-                int fxw = Mathf.FloorToInt((wx + camI) * dz);
-                int yMesa = MesaTop(wxM), yCan = CliffTop(wxC);
-                int yFar = (int)Mathf.Round(HZ + 5f * Mathf.Sin((wx + camI * 0.15f) * 0.02f) + 2f * Mathf.Sin((wx + camI * 0.15f) * 0.07f + 1.7f));
-                int yMid = (int)Mathf.Round(124f + 6f * Mathf.Sin((wx + camI * 0.45f) * 0.016f) + 3f * Mathf.Sin((wx + camI * 0.45f) * 0.05f + 1.7f));
-                int yGnd = (int)GroundY(Mathf.Floor(wx + camI));
-                int iw = Mathf.FloorToInt(wx + camI);
-                int iwC = Mathf.FloorToInt(wxC), iwM = Mathf.FloorToInt(wx + camI * 0.45f);
-                float colSeed = Hs(Mathf.Floor(wxC / 60f)) * 9f;
-                for (int y = 0; y < H; y++)
+                float f = cam * 0.06f; int off = Mathf.FloorToInt(f);
+                if (off != lyMesa.off || tkey != lyMesa.key)
                 {
-                    float wy = wyRow[y]; int iy = Mathf.FloorToInt(wy); int fyw = Mathf.FloorToInt(wy * dz);
-                    float fwx = fxw / (float)dz, fwy = fyw / (float)dz;               // detail coordinates (world units, 1/dz steps)
+                    lyMesa.off = off; lyMesa.key = tkey;
+                    var rowC = new Color32[LH]; var rowTop = new Color32[LH]; var rowSt = new Color32[LH];
+                    for (int y = 0; y < LH; y++)
+                    {
+                        Color c = Color.Lerp(mesa, hor, Mathf.Clamp01((y + 0.5f - 60f) / 55f) * 0.5f);
+                        rowC[y] = C32(c); rowTop[y] = C32(Lit(c, 0.18f)); rowSt[y] = C32(Mul(c, 0.94f));
+                    }
+                    FillLayer(lyMesa, 127, x => MesaTop(x + off), (x, y, top) => y == top ? rowTop[y] : (y % 6 == 0 ? rowSt[y] : rowC[y]));
+                }
+                DrawLayer(lyMesa, f - off);
+            }
+            // --- canyon wall (.16) ---
+            {
+                float f = cam * 0.16f; int off = Mathf.FloorToInt(f);
+                if (off != lyCliff.off || tkey != lyCliff.key)
+                {
+                    lyCliff.off = off; lyCliff.key = tkey;
+                    Color32 cH = C32(cHi), cM = C32(cliff), cL = C32(cLo), cTop = C32(Lit(cHi, 0.28f)), cTop2 = C32(Mul(cHi, 0.97f));
+                    var band = new Color32[3] { cH, cM, cL };
+                    var seeds = new int[LW];
+                    for (int x = 0; x < LW; x++) seeds[x] = (int)(Hs(Mathf.Floor((x + off) / 60f)) * 9f);
+                    FillLayer(lyCliff, 122, x => CliffTop(x + off), (x, y, top) =>
+                    {
+                        int d = y - top, iw = x + off;
+                        Color32 c = band[((y + seeds[x]) / 4) % 3];
+                        if (d == 0) return cTop; if (d == 1) return cTop2;
+                        if (cliffTab[Wrap(iw) * 26 + Mathf.Min(25, y / 7)] != 0) c = new Color32((byte)(c.r * 0.86f), (byte)(c.g * 0.86f), (byte)(c.b * 0.86f), 255);
+                        if ((iw % 17) == 0 && d > 2) c = new Color32((byte)(c.r * 0.8f), (byte)(c.g * 0.8f), (byte)(c.b * 0.8f), 255);
+                        return c;
+                    });
+                }
+                DrawLayer(lyCliff, f - off);
+            }
+            // --- far dunes (.15) ---
+            {
+                float f = cam * 0.15f; int off = Mathf.FloorToInt(f);
+                if (off != lyFar.off || tkey != lyFar.key)
+                {
+                    lyFar.off = off; lyFar.key = tkey;
+                    Color32 b0 = C32(dF), b1 = C32(Lit(dF, 0.14f)), b2 = C32(Mul(dF, 0.94f));
+                    FillLayer(lyFar, 136, x => (int)Mathf.Round(LHZ + 5f * Mathf.Sin((x + off) * 0.02f) + 2f * Mathf.Sin((x + off) * 0.07f + 1.7f)),
+                        (x, y, top) => { int d = y - top; return d == 0 ? b1 : (d >= 6 && d < 8 ? b2 : b0); });
+                }
+                DrawLayer(lyFar, f - off);
+            }
+            // --- mid dunes (.45) ---
+            {
+                float f = cam * 0.45f; int off = Mathf.FloorToInt(f);
+                if (off != lyMid.off || tkey != lyMid.key)
+                {
+                    lyMid.off = off; lyMid.key = tkey;
+                    Color32 b0 = C32(dM), b1 = C32(Lit(dM, 0.16f)), b2 = C32(Mul(dM, 0.93f)), b3 = C32(Mul(dM, 0.92f));
+                    FillLayer(lyMid, 152, x => (int)Mathf.Round(124f + 6f * Mathf.Sin((x + off) * 0.016f) + 3f * Mathf.Sin((x + off) * 0.05f + 1.7f)),
+                        (x, y, top) => { int d = y - top; if (d == 0) return b1; if (d >= 6 && d < 8) return b2; if (d > 8 && ((x + off) + y * 3) % 31 == 0) return b3; return b0; });
+                }
+                DrawLayer(lyMid, f - off);
+            }
+            // --- the sand we walk on (1.0) ---
+            {
+                float f = cam; int off = Mathf.FloorToInt(f);
+                if (off != lyGnd.off || tkey != lyGnd.key)
+                {
+                    lyGnd.off = off; lyGnd.key = tkey;
+                    var rows = new Color32[40 * 6];
+                    for (int r = 0; r < 40; r++)
+                    {
+                        float deep = 1f - Mathf.Clamp01((140 + r + 0.5f - 150f) / 50f) * 0.24f;
+                        Color[] v = { dN, Lit(dN, 0.11f), Mul(dN, 0.88f), Mul(dN, 0.74f), Lit(dN, 0.24f), Mul(dN, 0.84f) };
+                        for (int k = 0; k < 6; k++) rows[r * 6 + k] = C32(Mul(v[k], deep));
+                    }
+                    Color32 lipC = C32(Lit(dN, 0.2f));
+                    FillLayer(lyGnd, LH, x => (int)GroundY(x + off), (x, y, top) =>
+                    {
+                        int d = y - top;
+                        if (d == 0) return lipC;
+                        int r = Mathf.Clamp(y - 140, 0, 39);
+                        int k = gndTab[Wrap(x + off) * 40 + r];
+                        if (k == 5 && d <= 6) k = 0;
+                        return rows[r * 6 + k];
+                    });
+                }
+                DrawLayer(lyGnd, f - off);
+            }
+        }
+
+        void DrawLayer(SceneLayer L, float frac) => Tex(L.tex, -frac, 0f, LW, LH, new Rect(0f, 0f, 1f, 1f), 1f);
+
+        // --- the wake-up close-up: one hi-res bake (3 texels per unit), zoomed by the GPU; built a slice per frame behind the opening black ---
+        const int Hi = 3;
+        Texture2D hiSky, hiLand; Color32[] hiSkyBuf, hiLandBuf; int hiCols; bool hiBaking;
+
+        public bool ScenePrebaked => hiCols >= 320 * Hi;
+
+        /// <summary>Builds the hi-res backdrop for the wake-up shot. Called a slice at a time during the opening black; call with a big number to finish it at once.</summary>
+        public void Prebake(int cols = 320 * Hi)
+        {
+            const int HW = 320 * Hi, HH = 180 * Hi;
+            if (hiSky == null)
+            {
+                hiSky = new Texture2D(HW, HH, TextureFormat.RGBA32, true) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                hiLand = new Texture2D(HW, HH, TextureFormat.RGBA32, true) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                hiSkyBuf = new Color32[HW * HH]; hiLandBuf = new Color32[HW * HH];
+                if (gndTab == null) BuildTables();
+            }
+            if (hiCols >= HW) return;
+            int to = Mathf.Min(HW, hiCols + cols);
+            PaintHi(hiCols, to, -0.03f);
+            hiCols = to;
+            if (hiCols >= HW) { hiSky.SetPixels32(hiSkyBuf); hiSky.Apply(true); hiLand.SetPixels32(hiLandBuf); hiLand.Apply(true); }
+        }
+
+        void PaintHi(int xFrom, int xTo, float tod)
+        {
+            const int HW = 320 * Hi, HH = 180 * Hi, HZ = 112, dz = Hi;
+            const float cam = -90f;
+            Color top = Pal(skyTop, tod), hor = Pal(skyHor, tod);
+            Color mesa = Color.Lerp(Pal(mesaC, tod), hor, 0.35f);
+            Color cliff = Color.Lerp(Pal(cliffC, tod), hor, 0.12f), cHi = Color.Lerp(Pal(cliffHi, tod), hor, 0.12f), cLo = Color.Lerp(Pal(cliffLo, tod), hor, 0.12f);
+            Color dF = Pal(duneFar, tod), dM = Pal(duneMid, tod), dN = Pal(duneNear, tod);
+            const int Levels = 20;
+            for (int x = xFrom; x < xTo; x++)
+            {
+                float wx = (x + 0.5f) / Hi;
+                float wxM = wx + cam * 0.06f, wxC = wx + cam * 0.16f;
+                int fxw = Mathf.FloorToInt((wx + cam) * dz);
+                int yMesa = MesaTop(wxM), yCan = CliffTop(wxC);
+                int yFar = (int)Mathf.Round(HZ + 5f * Mathf.Sin((wx + cam * 0.15f) * 0.02f) + 2f * Mathf.Sin((wx + cam * 0.15f) * 0.07f + 1.7f));
+                int yMid = (int)Mathf.Round(124f + 6f * Mathf.Sin((wx + cam * 0.45f) * 0.016f) + 3f * Mathf.Sin((wx + cam * 0.45f) * 0.05f + 1.7f));
+                int yGnd = (int)GroundY(Mathf.Floor(wx + cam));
+                int iw = Mathf.FloorToInt(wx + cam);
+                int iwC = Mathf.FloorToInt(wxC), iwM = Mathf.FloorToInt(wx + cam * 0.45f);
+                float colSeed = Hs(Mathf.Floor(wxC / 60f)) * 9f;
+                for (int y = 0; y < HH; y++)
+                {
+                    float wy = (y + 0.5f) / Hi; int iy = Mathf.FloorToInt(wy); int fyw = y;
+                    float fwx = fxw / (float)dz, fwy = fyw / (float)dz;
                     Color c; bool land = true;
                     if (iy >= yGnd)
                     {
@@ -383,17 +612,14 @@ namespace DuskDrift
                         if (d == 0) c = Lit(dN, 0.2f);
                         else
                         {
-                            float rp = Mathf.Sin(fwx * 0.22f + fwy * 0.9f + Mathf.Sin(fwx * 0.045f + fwy * 0.2f) * 2.5f);      // wind ripples
+                            float rp = Mathf.Sin(fwx * 0.22f + fwy * 0.9f + Mathf.Sin(fwx * 0.045f + fwy * 0.2f) * 2.5f);
                             if (rp > 0.9f) c = Lit(dN, 0.11f); else if (rp < -0.93f) c = Mul(dN, 0.88f);
-                            float h1 = Hs(fxw * 1.31f + fyw * 17.7f);                                                          // grains, pebbles
+                            float h1 = Hs(fxw * 1.31f + fyw * 17.7f);
                             if (h1 > 0.985f) c = Mul(dN, 0.74f); else if (h1 < 0.012f) c = Lit(dN, 0.24f);
-                            if (dz > 1)
-                            {
-                                float h2 = Hs(Mathf.Floor(fwx * 0.5f) * 3.7f + Mathf.Floor(fwy * 0.5f) * 11.3f);                  // soft mottling that only shows up close
-                                if (h2 > 0.8f) c = Lit(c, 0.05f); else if (h2 < 0.15f) c = Mul(c, 0.94f);
-                            }
-                            if (d > 6 && (iw / 3 + iy) % 23 == 0 && Hs(fwx * 0.37f + fwy) > 0.55f) c = Mul(dN, 0.84f);        // little drifts
-                            c = Mul(c, 1f - Mathf.Clamp01((wy - 150f) / 50f) * 0.24f);                                        // deeper = darker
+                            float h2 = Hs(Mathf.Floor(fwx * 0.5f) * 3.7f + Mathf.Floor(fwy * 0.5f) * 11.3f);
+                            if (h2 > 0.8f) c = Lit(c, 0.05f); else if (h2 < 0.15f) c = Mul(c, 0.94f);
+                            if (d > 6 && (iw / 3 + iy) % 23 == 0 && Hs(fwx * 0.37f + fwy) > 0.55f) c = Mul(dN, 0.84f);
+                            c = Mul(c, 1f - Mathf.Clamp01((wy - 150f) / 50f) * 0.24f);
                         }
                     }
                     else if (iy >= yMid)
@@ -401,7 +627,7 @@ namespace DuskDrift
                         int d = iy - yMid;
                         c = d == 0 ? Lit(dM, 0.16f) : (d >= 6 && d < 8 ? Mul(dM, 0.93f) : dM);
                         if (d > 8 && (iwM + iy * 3) % 31 == 0) c = Mul(dM, 0.92f);
-                        if (dz > 1 && Hs(fxw * 2.3f + fyw * 5.1f) > 0.97f) c = Mul(c, 0.92f);
+                        if (Hs(fxw * 2.3f + fyw * 5.1f) > 0.97f) c = Mul(c, 0.92f);
                     }
                     else if (iy >= yFar)
                     {
@@ -414,13 +640,10 @@ namespace DuskDrift
                         int band = ((iy + (int)colSeed) / 4) % 3;
                         c = band == 0 ? cHi : (band == 1 ? cliff : cLo);
                         if (d == 0) c = Lit(cHi, 0.28f); else if (d == 1) c = Mul(cHi, 0.97f);
-                        if (Hs(iwC * 0.5f + Mathf.Floor(iy / 7f) * 11f) > 0.9f) c = Mul(c, 0.86f);                            // weathering streaks
-                        if ((iwC % 17) == 0 && d > 2) c = Mul(c, 0.8f);                                                    // cracks
-                        if (dz > 1)
-                        {
-                            float h3 = Hs(Mathf.Floor(wxC * dz) * 1.7f + Mathf.Floor(wy * dz) * 13.1f);                         // rock grain
-                            if (h3 > 0.93f) c = Lit(c, 0.07f); else if (h3 < 0.07f) c = Mul(c, 0.92f);
-                        }
+                        if (Hs(iwC * 0.5f + Mathf.Floor(iy / 7f) * 11f) > 0.9f) c = Mul(c, 0.86f);
+                        if ((iwC % 17) == 0 && d > 2) c = Mul(c, 0.8f);
+                        float h3 = Hs(Mathf.Floor(wxC * dz) * 1.7f + Mathf.Floor(wy * dz) * 13.1f);
+                        if (h3 > 0.93f) c = Lit(c, 0.07f); else if (h3 < 0.07f) c = Mul(c, 0.92f);
                     }
                     else if (iy >= yMesa)
                     {
@@ -429,33 +652,20 @@ namespace DuskDrift
                         if (d == 0) c = Lit(c, 0.18f); else if (iy % 6 == 0) c = Mul(c, 0.94f);
                     }
                     else { c = hor; land = false; }
-                    sceneBuf[(H - 1 - y) * W + x] = land ? (Color32)c : clear;
+                    hiLandBuf[(HH - 1 - y) * HW + x] = land ? C32(c) : Clear32;
 
-                    // the sky behind everything (computed for every pixel; the land covers it)
                     Color sk;
                     if (wy < HZ)
                     {
-                        float th = (Bayer4[(y & 3) * 4 + (x & 3)] + 0.5f) / 16f;
-                        sk = skyF[y] > th ? skyB[y] : skyA[y];
-                        float dx = wx - sx, dy = wy - sy;
-                        if (dx * dx + dy * dy < (sr + 14f) * (sr + 14f))
-                        {
-                            float dd = Mathf.Sqrt(dx * dx + dy * dy);
-                            if (dd < sr)
-                            {
-                                float k = (dy - 2f) / 2.4f;
-                                bool cut = stripes > 0f && dy > 2f && (k - Mathf.Floor(k)) < (0.18f + 0.08f * Mathf.Floor(k)) * stripes;
-                                if (!cut) sk = (dd < sr * 0.6f && dx + dy < 0f) ? core : sun;
-                            }
-                            else if (0.55f * (1f - (dd - sr) / 14f) > th) sk = Color.Lerp(sk, halo, 0.6f);
-                        }
+                        float f = Mathf.Clamp01(wy / (HZ - 1f)); f = f * f * (3f - 2f * f);
+                        float q = f * Levels; int bq = Mathf.Min(Levels - 1, (int)q);
+                        float th = (Bayer4[((y / Hi) & 3) * 4 + ((x / Hi) & 3)] + 0.5f) / 16f;
+                        sk = Color.Lerp(top, hor, ((q - bq) > th ? bq + 1 : bq) / (float)Levels);
                     }
                     else sk = hor;
-                    skyBuf[(H - 1 - y) * W + x] = sk;
+                    hiSkyBuf[(HH - 1 - y) * HW + x] = C32(sk);
                 }
             }
-            sceneTex.SetPixels32(sceneBuf); sceneTex.Apply();
-            skyTex.SetPixels32(skyBuf); skyTex.Apply();
         }
 
         static readonly int[] Bayer4 = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
@@ -463,11 +673,14 @@ namespace DuskDrift
         void Desert(float cam, float tod)
         {
             const float horizon = 112f;
-            float camI = Mathf.Round(cam);
-            BuildScene(camI, tod, zm, zfx, zfy);
-            float zKeep = zm; zm = 1f;
-            Tex(skyTex, 0f, 0f, VW, VH, new Rect(0f, 0f, 1f, 1f), 1f);
-            zm = zKeep;
+            float camI = cam;                                   // the camera is a float all the way: Rc/Tex snap to screen pixels, not to whole low-res pixels
+            bool hi = hiScene && ScenePrebaked;
+            if (hi)
+            {
+                hiSky.filterMode = zm < 1.6f ? FilterMode.Trilinear : FilterMode.Point; hiLand.filterMode = hiSky.filterMode;
+                Tex(hiSky, 0f, 0f, VW, VH, new Rect(0f, 0f, 1f, 1f), 1f);
+            }
+            else { float zKeep = zm; zm = 1f; StoryScene(cam, tod); zm = zKeep; }
 
             // stars when it gets dark
             float night = Mathf.Clamp01((tod - 1.3f) / 0.5f);
@@ -488,7 +701,6 @@ namespace DuskDrift
                 float cw = 24f + Hs(i * 2.9f) * 26f;
                 float cx = ((Hs(i * 6.1f) * 520f + Time.unscaledTime * (1.2f + i * 0.45f) - camI * 0.04f) % 520f + 520f) % 520f - 100f;
                 float cy = 14f + Hs(i * 4.3f) * 46f;
-                cx = Mathf.Round(cx); cy = Mathf.Round(cy);
                 Rc(cx + cw * 0.15f, cy - 3f, cw * 0.30f, 1, A(Lit(cl, 0.2f), 0.9f));
                 Rc(cx + cw * 0.10f, cy - 2f, cw * 0.55f, 1, A(cl, 0.92f));
                 Rc(cx + cw * 0.05f, cy - 1f, cw * 0.80f, 1, A(cl, 0.95f));
@@ -500,16 +712,15 @@ namespace DuskDrift
             if (tod < 1.5f && zm < 1.3f)
                 for (int i = 0; i < 3; i++)
                 {
-                    float bx = Mathf.Round(((Time.unscaledTime * (9f + i * 2f) + i * 97f) % 400f) - 40f), by = 30f + i * 11f + Mathf.Round(Mathf.Sin(Time.unscaledTime * 0.9f + i * 2f) * 3f);
+                    float bx = ((Time.unscaledTime * (9f + i * 2f) + i * 97f) % 400f) - 40f, by = 30f + i * 11f + Mathf.Sin(Time.unscaledTime * 0.9f + i * 2f) * 3f;
                     bool up = Mathf.FloorToInt(Time.unscaledTime * 4f + i) % 2 == 0;
                     Color bc = Mul(K(0x2a1a3a), 1f);
                     Rc(bx, by + (up ? 0f : 1f), 2, 1, bc); Rc(bx + 2f, by + (up ? 1f : 0f), 1, 1, bc); Rc(bx + 3f, by + (up ? 0f : 1f), 2, 1, bc);
                 }
 
             // the land goes over sky, stars, clouds and birds, so nothing floats in front of the canyon wall
-            float zk = zm; zm = 1f;
-            Tex(sceneTex, 0f, 0f, VW, VH, new Rect(0f, 0f, 1f, 1f), 1f);
-            zm = zk;
+            if (hi) Tex(hiLand, 0f, 0f, VW, VH, new Rect(0f, 0f, 1f, 1f), 1f);
+            else { float zk = zm; zm = 1f; StoryLand(); zm = zk; }
             if (zm < 1.3f) Props(camI, tod);
         }
 
@@ -614,7 +825,7 @@ namespace DuskDrift
             {
                 float wx = k * 52f + Hs(k * 2.3f) * 34f;
                 if (Mathf.Abs(wx - CarX) < 105f) continue;                                // keep the car's patch and the digging spot clear
-                float x = Mathf.Round(wx - camI), gy = GroundY(wx);
+                float x = wx - camI, gy = GroundY(wx);
                 if (x < -16 || x > VW + 16) continue;
                 int kind = (int)(Hs(k * 9.1f + 4f) * 11f);
                 switch (kind)
@@ -636,7 +847,7 @@ namespace DuskDrift
             for (int k = f0; k < f0 + 10; k++)
             {
                 float wx = k * 38f + Hs(k * 6.7f) * 30f;
-                float x = Mathf.Round(wx - camI);
+                float x = wx - camI;
                 if (x < -10 || x > VW + 10) continue;
                 float gy = GroundY(wx) + 12f + Hs(k * 3.3f) * 14f;
                 int kind = (int)(Hs(k * 1.9f + 8f) * 5f);
@@ -694,6 +905,7 @@ namespace DuskDrift
         const int HeroW = 64, HeroH = 128, HeroFoot = 96;    // native cell size, and the row of his soles
         const float HeroScale = 0.75f;                       // world units per sprite pixel
         Texture2D heroTex; bool heroTried;
+        float heroDist; bool heroMoving; const float HeroStride = 3.4f;       // world units of travel per run-cycle frame
         const int PoseW = 96, PoseH = 80, PoseGround = 76;                    // lying / sitting / stretching cells built from the hero's pixels
         Texture2D poseTex; bool poseTried;
         Texture2D Pose()
@@ -729,6 +941,7 @@ namespace DuskDrift
         {
             if (pose == Cheer) return 12 + (Mathf.FloorToInt(t * 2.5f) & 1);          // arm thrown up at the fireworks, in a jump
             if (pose == Point) return 9;
+            if (heroMoving && pose != Work) return 3 + (Mathf.FloorToInt(heroDist / HeroStride) % 6 + 6) % 6;     // the legs follow the ground he covers, so his feet don't skate
             if (pose == Work) return 10 + (Mathf.FloorToInt(t / 0.17f) & 1);
             if (spd > 45f) return 3 + (Mathf.FloorToInt(t * 11f) % 6);
             if (pose == WalkA) return 1;
@@ -863,8 +1076,8 @@ namespace DuskDrift
         void Car(float wx, float cam, float tod, CarPose p)
         {
             carWorldX = wx;
-            carX = Mathf.Round(wx - cam + (p.shake > 0f ? (Hs(Time.unscaledTime * 40f) - 0.5f) * p.shake : 0f));
-            carGy = flatGround ? flatY : GroundY(wx);
+            carX = wx - cam + (p.shake > 0f ? (Hs(Time.unscaledTime * 40f) - 0.5f) * p.shake : 0f);
+            carGy = flatGround ? flatY : GroundYf(wx);
             float wheelsDone = Mathf.Min(p.wheelF, p.wheelR);
             carBy = carGy - 4f + 4f * (1f - wheelsDone) + p.dip;
             paintX = p.paint;
@@ -965,13 +1178,13 @@ namespace DuskDrift
             float wheelsDone = Mathf.Min(p.wheelF, p.wheelR);
             float groundY = carGy; carGy += 3f;            // the tyres sink slightly into the sand
             float low = 5.5f * (1f - wheelsDone) + p.dip;
-            float x0 = Mathf.Round(carX - CarCW * CarS / 2f), y0 = Mathf.Round(carGy - CarGroundRow * CarS + low);
+            float x0 = carX - CarCW * CarS / 2f, y0 = carGy - CarGroundRow * CarS + low;      // not rounded: body and wheels share one position, Tex snaps both to screen pixels
             float W = CarCW * CarS, H = CarCH * CarS;
 
             // rusted body, then the new paint wiped over it from the back to the front
             Tex(tex, x0, y0, W, H, CarUv(tex, CarCW, 0, CarCW, CarCH), 1f);
             float f = Mathf.Clamp01((paintX + 31f) / 62f);
-            if (f > 0.001f) Tex(tex, x0, y0, Mathf.Round(W * f), H, CarUv(tex, 0, 0, CarCW * f, CarCH), 1f);
+            if (f > 0.001f) Tex(tex, x0, y0, W * f, H, CarUv(tex, 0, 0, CarCW * f, CarCH), 1f);
 
             // engine bay with the hood propped open: a dark bay over the hood, an engine inside, the hood plate hinged at the windscreen
             if (p.hood > 0.03f) DrawEngineBay(p);
@@ -979,8 +1192,9 @@ namespace DuskDrift
             if (p.driver) { Rc(carX - 1, carGy - 26, 5, 5, K(0xffb594)); Rc(carX - 2, carGy - 28, 7, 3, K(0xf2e44c)); }
 
             // wheels drop in one at a time
-            DrawWheel(tex, x0 + WheelRearX * CarS, carGy - 7.5f, p.wheelR, p.spin, 1);
-            DrawWheel(tex, x0 + WheelFrontX * CarS, carGy - 7.5f, p.wheelF, p.spin, 0);
+            // (the wheels hang off the body's own position, so they follow its sag, dip and shake exactly)
+            DrawWheel(tex, x0 + WheelRearX * CarS, y0 + WheelY * CarS, p.wheelR, p.spin, 1);
+            DrawWheel(tex, x0 + WheelFrontX * CarS, y0 + WheelY * CarS, p.wheelF, p.spin, 0);
 
             // lights at the nose and the tail
             if (p.lights > 0.01f)
@@ -1057,7 +1271,7 @@ namespace DuskDrift
             if (u <= 0.001f) return;
             float drop = -Mathf.Pow(1f - Mathf.Clamp01(u), 2f) * 40f;
             int cell = (Mathf.FloorToInt(spin * 1.5f + id) & 1) * 32;
-            Tex(tex, Mathf.Round(cx - 8f), Mathf.Round(cy - 8f + drop), 16f, 16f, CarUv(tex, cell, CarCH, 32, 32), 1f);
+            Tex(tex, cx - 8f, cy - 8f + drop, 16f, 16f, CarUv(tex, cell, CarCH, 32, 32), 1f);
         }
 
         void PR(float x, float y, float w, float h, Color rust, Color paint)
@@ -1116,7 +1330,7 @@ namespace DuskDrift
 
         // ---------------- intro wrapper: wake-up, story, fireworks ----------------
 
-        bool hold; float holdU, camPan, lastManX;
+        bool hold, hiScene; float holdU, camPan, lastManX, bakeDoneU = -1f;
 
         static readonly float[] holdCapT = { 0.3f, 3.0f, 5.6f, 7.6f };
         static readonly string[] holdCap =
@@ -1144,7 +1358,7 @@ namespace DuskDrift
             else if (st >= HoldAt)
             {
                 hold = true; holdU = st - HoldAt; st = HoldAt;
-                float pan = 105f * Smooth(holdU / 2.4f) * (1f - Smooth((holdU - (Hold - 1.8f)) / 1.6f));
+                float pan = 130f * Smooth(holdU / 2.4f) * (1f - Smooth((holdU - (Hold - 1.8f)) / 1.6f));
                 camPan = pan;
             }
             t = st;
@@ -1157,6 +1371,15 @@ namespace DuskDrift
         void DrawWake(float u)
         {
             const float cam = -90f;
+            if (u < 0.05f && ScenePrebaked) bakeDoneU = u;
+            if (!ScenePrebaked)
+            {
+                // the hi-res backdrop is baked a slice a frame behind a black screen
+                Prebake(40);
+                Rc(0, 0, VW, VH, Color.black);
+                return;
+            }
+            if (bakeDoneU < 0f) bakeDoneU = u;
             float tod = Mathf.Lerp(-0.14f, 0f, u / Pro);
             float sx = 90f, gy = GroundY(0f);
 
@@ -1164,8 +1387,8 @@ namespace DuskDrift
             float z = 1f + 1.9f * Smooth((u - 1.5f) / 1.9f) - 1.9f * Smooth((u - 4.7f) / 1.7f);
             zm = z; zfx = sx - 4f; zfy = gy - 7f;
 
-            Desert(cam, tod);
-            Gantry(CarX + 150f - cam, tod);
+            hiScene = true; Desert(cam, tod); hiScene = false;
+            Gantry(CarX + GateDx - cam, tod);
             Car(CarX, cam, tod, new CarPose { buried = 0.9f });
 
             Texture2D pose = Pose();
@@ -1211,7 +1434,8 @@ namespace DuskDrift
             }
 
             zm = 1f;
-            float bars = 12f * Smooth(u / 1.2f) * (1f - Smooth((u - (Pro - 0.9f)) / 0.9f));        // the letterbox slides away into the story
+            if (bakeDoneU >= 0f) Rc(0, 0, VW, VH, new Color(0f, 0f, 0f, 1f - Smooth((u - bakeDoneU) / 0.6f)));         // fade in from black
+            float bars = 12f * Smooth((u - bakeDoneU) / 1.2f) * (1f - Smooth((u - (Pro - 0.9f)) / 0.9f));        // the letterbox slides away into the story
             Rc(0, 0, VW, bars, Color.black); Rc(0, VH - bars - 8f, VW, bars + 8f, Color.black);
             if (u > 0.6f && u < 3.0f)
                 Txt(Typed("Dawn in the Dusk Desert.", u - 0.6f, 24f), 14f, VH - 8f - bars + 1f, VW - 28f, 12f, capStyle, new Color(1f, 0.96f, 0.86f, Mathf.Clamp01((3.0f - u) / 0.4f)));
@@ -1362,7 +1586,7 @@ namespace DuskDrift
             if (hold) Fireworks(holdU);
 
             // far gantry the race is held under
-            if (hold || t >= HoldAt) Gantry(CarX + 150f - cam, tod, hold ? Smooth((holdU - 2.2f) / 1.4f) : 1f);       // kept out of sight until the fireworks reveal it
+            if (hold || t >= HoldAt) Gantry(CarX + GateDx - cam, tod, hold ? Smooth((holdU - 2.2f) / 1.4f) : 1f);       // kept out of sight until the fireworks reveal it
 
             // glint from the car in the distance (7.6 to 11.6)
             if (t > 7.6f && t < 11.8f)
@@ -1415,12 +1639,13 @@ namespace DuskDrift
 
             if (manVisible && t < 30.6f)
             {
-                float gy = GroundY(manX);
+                float gy = GroundYf(manX);
                 bool walking = Mathf.Abs(manX - prevManX) > 0.02f;
+                heroMoving = walking; heroDist = manX;
                 float bob = walking ? (pose == Stand ? 0f : 1f) : (pose == Work && t > 16.8f && t < 19f ? (Mathf.FloorToInt(t / 0.17f) % 2) : 0f);
                 if (hold && holdU > 0.4f && holdU < Hold - 1.2f) pose = Cheer;
                 float spd = Mathf.Abs(manX - prevManX) / Mathf.Max(0.001f, Time.unscaledDeltaTime);
-                DrawMan(pose, Mathf.Round(manX - cam), gy + manYOff + (Hero() != null ? 0f : bob), flip, Mathf.Lerp(1f, 0.55f, tod / 2f), spd);
+                DrawMan(pose, manX - cam, gy + manYOff + (Hero() != null ? 0f : bob), flip, Mathf.Lerp(1f, 0.55f, tod / 2f), spd);
                 // a spade while digging, a wrench while building
                 if (pose == Work)
                 {
@@ -1492,33 +1717,139 @@ namespace DuskDrift
 
         static float carX0(float wx, float cam) => wx - cam;
 
+        /// <summary>The tournament entrance: two steel pylons with a lit crossbeam, a hanging banner, flags, floodlights and a grandstand on each side.</summary>
         void Gantry(float x, float tod, float lit = 0f)
         {
-            if (x < -40f || x > VW + 40f) return;
-            float gy = GroundY(CarX + 150f);
-            Color post = Mul(K(0x9aa0b0), Mathf.Lerp(1f, 0.55f, tod / 2f));
-            Rc(x - 38, gy - 34, 4, 34, post); Rc(x + 34, gy - 34, 4, 34, post);
-            Rc(x - 38, gy - 38, 80, 8, K(0x2a2040));
-            for (int i = 0; i < 20; i++) Rc(x - 38 + i * 4, gy - 38 + (i % 2) * 2, 4, 2, (i % 2 == 0) ? Color.white : K(0x15101f));
-            Rc(x - 32, gy - 36, 68, 4, K(0xff3b6b));
-            float b = 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 5f);
-            for (int i = 0; i < 6; i++) Rc(x - 30 + i * 12, gy - 35, 3, 2, new Color(1f, 0.95f, 0.6f, b));
+            if (x < -150f || x > VW + 150f) return;
+            float gy = GroundY(CarX + GateDx);
+            float T = Time.unscaledTime;
+            float sh = Mathf.Lerp(1f, 0.6f, tod / 2f);
+            Color steelDk = Mul(K(0x2b2d44), sh), steel = Mul(K(0x5a6283), sh), steelHi = Mul(K(0x8b94b8), sh), dark = K(0x15101f);
+            Color pink = K(0xff3b6b), gold = K(0xffd166), orange = K(0xff8a3a), hazY = Mul(K(0xf5c33a), sh);
+            const float PH = 84f, PW = 14f, PX = 54f;                              // pylon height, width, and distance from the middle
+
+            // the glow of the arena over the horizon behind it
             if (lit > 0.01f)
-            {
-                // the gantry lights up: sweeping searchlights and the tournament banner
-                for (int k = 0; k < 2; k++)
-                {
-                    float sway = Mathf.Sin(Time.unscaledTime * 1.3f + k * 2.4f) * 22f;
-                    for (int r = 0; r < 28; r++)
+                for (int k = 0; k < 3; k++)
+                    for (int j = -24; j < 24; j += 3)
                     {
-                        float yy = gy - 40f - r * 3f;
-                        Rc(x - 30f + k * 60f + sway * r / 28f - r * 0.35f, yy, 3f + r * 0.7f, 3, new Color(1f, 0.95f, 0.7f, 0.07f * lit * (1f - r / 30f)));
+                        float w = (170f - k * 36f) * Mathf.Sqrt(1f - (j / 24f) * (j / 24f));
+                        Rc(x - w / 2f, gy - 58f + j * (1f - k * 0.25f), w, 3, A(k == 0 ? pink : (k == 1 ? orange : gold), 0.045f * lit));
+                    }
+
+            // grandstands on both sides: tiers of seats full of people
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float sx0 = side < 0 ? x - 102f : x + 62f;                         // left edge of the stand
+                for (int tier = 0; tier < 4; tier++)
+                {
+                    float tw = 40f - tier * 4f;
+                    float tx = side < 0 ? sx0 + (40f - tw) : sx0;                  // tiers climb away from the gate
+                    float ty = gy - 7f - tier * 7f;
+                    Rc(tx, ty, tw, 7, steelDk); Rc(tx, ty, tw, 1, steel);
+                    for (int i = 0; i < (int)(tw / 3f); i++)
+                    {
+                        float hsh = Hs(i * 3.7f + tier * 11f + side * 5f);
+                        Color shirt = hsh < 0.2f ? K(0xff3b6b) : hsh < 0.4f ? K(0xffd166) : hsh < 0.6f ? K(0x3fd0ff) : hsh < 0.8f ? K(0xffffff) : K(0xff8a3a);
+                        float bob = lit > 0.3f ? Mathf.Round(Mathf.Abs(Mathf.Sin(T * (5f + hsh * 3f) + i)) * 2f * lit) : 0f;
+                        float px = tx + 1f + i * 3f;
+                        Rc(px, ty - 3f - bob, 2, 2, Mul(K(0xe8b090), sh)); Rc(px, ty - 1f - bob, 2, 1, Mul(shirt, sh));
                     }
                 }
-                Rc(x - 34, gy - 52, 72, 11, A(K(0x15101f), 0.85f * lit));
-                Rc(x - 34, gy - 52, 72, 1, A(K(0xff5c8a), lit)); Rc(x - 34, gy - 42, 72, 1, A(K(0xff5c8a), lit));
-                Txt("DUSK TOURNAMENT", x - 34f, gy - 52f, 72f, 10f, tagStyle, new Color(1f, 0.88f, 0.5f, lit), 0.4f);
+                float topW = 40f, roofY = gy - 42f;
+                Rc(sx0 - 2f, roofY, topW + 4f, 2, steelDk); Rc(sx0 - 2f, roofY, topW + 4f, 1, steelHi);
+                Rc(side < 0 ? sx0 : sx0 + topW - 2f, roofY, 2, 36, steelDk);       // roof supports
+                for (int i = 0; i < 5; i++) Rc(sx0 + 2f + i * 8f, roofY + 2f, 3, 2, A(lit > 0.01f ? gold : steel, 0.9f));   // little roof lamps
             }
+
+            // finish line on the sand under the gate
+            for (int i = 0; i < 12; i++) for (int j = 0; j < 2; j++) Rc(x - 24f + i * 4f, gy + 2f + j * 3f, 4, 3, ((i + j) & 1) == 0 ? Color.white : dark);
+
+            // the two pylons: dark frame, lighter face, X-braced truss, lit windows, hazard-striped plinth, flood lights on top
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float px = side < 0 ? x - PX - PW / 2f : x + PX - PW / 2f;
+                Rc(px - 2f, gy - 7f, PW + 4f, 7, steelDk);
+                for (int i = 0; i < (int)((PW + 4f) / 3f); i++) Rc(px - 2f + i * 3f, gy - 6f, 2, 5, (i & 1) == 0 ? hazY : dark);
+                Rc(px, gy - PH, PW, PH - 7f, steelDk);
+                Rc(px + 2f, gy - PH + 2f, PW - 4f, PH - 11f, steel);
+                Rc(px + 2f, gy - PH + 2f, 1, PH - 11f, steelHi);
+                for (int seg = 0; seg < 6; seg++)                                    // X braces
+                {
+                    float sy = gy - PH + 3f + seg * 12f;
+                    for (int k = 0; k < 10; k++)
+                    {
+                        Rc(px + 3f + k, sy + k * 1.05f, 1, 1, steelDk);
+                        Rc(px + PW - 4f - k, sy + k * 1.05f, 1, 1, steelDk);
+                    }
+                    Rc(px + 2f, sy + 11f, PW - 4f, 1, steelDk);
+                    if (seg % 2 == 0) Rc(px + PW / 2f - 1f, sy + 3f, 2, 3, lit > 0.01f ? A(gold, 0.55f + 0.45f * lit) : K(0x3a3d5a));
+                }
+                // floodlight cluster
+                Rc(px - 3f, gy - PH - 6f, PW + 6f, 5, steelDk); Rc(px - 3f, gy - PH - 6f, PW + 6f, 1, steelHi);
+                for (int i = 0; i < 4; i++)
+                {
+                    float fl = lit > 0.01f ? (0.8f + 0.2f * Mathf.Sin(T * 9f + i + side)) : 0f;
+                    Rc(px - 2f + i * 5f, gy - PH - 5f, 4, 3, Color.Lerp(K(0x6a6f8a), Color.white, fl));
+                }
+                // tall flagpole with a waving chequered flag
+                float fpx = px + PW / 2f;
+                Rc(fpx, gy - PH - 36f, 1, 30, steelHi);
+                Rc(fpx - 1f, gy - PH - 38f, 3, 2, gold);
+                for (int c = 0; c < 16; c++)
+                {
+                    float amp = c / 15f;
+                    float yw = Mathf.Sin(T * 6f - c * 0.55f + side) * 1.6f * amp;
+                    for (int r = 0; r < 3; r++)
+                        Rc(fpx + 1f + c, gy - PH - 36f + r * 3f + yw, 1, 3, (((c / 3) + r) & 1) == 0 ? Mul(Color.white, sh) : dark);
+                }
+            }
+
+            // searchlights sweeping the sky from the pylon tops
+            if (lit > 0.01f)
+                for (int k = 0; k < 2; k++)
+                {
+                    float sway = Mathf.Sin(T * 1.3f + k * 2.4f) * 26f;
+                    float bx = k == 0 ? x - PX : x + PX;
+                    for (int r = 0; r < 34; r++)
+                    {
+                        float yy = gy - PH - 8f - r * 3f;
+                        Rc(bx + sway * r / 34f - 1f - r * 0.5f * (k == 0 ? 1f : -1f) * 0.3f, yy, 3f + r * 0.8f, 3, new Color(1f, 0.95f, 0.7f, 0.075f * lit * (1f - r / 36f)));
+                    }
+                }
+
+            // crossbeam with a chequered top edge, a neon underline and warm lamps
+            float by = gy - PH + 2f;
+            Rc(x - PX - 6f, by, PX * 2f + 12f, 11, steelDk);
+            Rc(x - PX - 6f, by, PX * 2f + 12f, 1, steelHi);
+            for (int i = 0; i < (int)((PX * 2f + 12f) / 4f); i++) Rc(x - PX - 6f + i * 4f, by + 1f, 4, 2, (i & 1) == 0 ? Mul(Color.white, sh) : dark);
+            Rc(x - PX - 4f, by + 8f, PX * 2f + 8f, 2, pink);
+            for (int i = 0; i < 11; i++)
+            {
+                float fl = lit > 0.01f ? (0.7f + 0.3f * Mathf.Sin(T * 5f + i)) : 0.15f;
+                Rc(x - PX + 2f + i * 9f, by + 4f, 4, 3, Color.Lerp(K(0x6a5a3a), K(0xfff2a8), fl));
+            }
+
+            // pennant string above the beam
+            for (int i = 0; i < 22; i++)
+            {
+                float px = x - PX + i * 5f;
+                float sag = Mathf.Sin(i / 21f * Mathf.PI) * 3f;
+                float wv = Mathf.Sin(T * 4f + i * 0.7f) * 0.7f;
+                Color pc = (i % 3) == 0 ? K(0xe8362a) : ((i % 3) == 1 ? orange : gold);
+                Rc(px, by - 5f + sag, 4, 1, steelHi);
+                Rc(px, by - 4f + sag, 3, 2, Mul(pc, sh)); Rc(px + 1f + wv, by - 2f + sag, 1, 2, Mul(pc, sh));
+            }
+
+            // the hanging banner
+            float ty0 = by + 12f, bw = PX * 2f - 12f, bh = 17f;
+            float bx0 = x - bw / 2f;
+            Rc(bx0 + 4f, by + 10f, 1, 3, steelHi); Rc(bx0 + bw - 5f, by + 10f, 1, 3, steelHi);         // chains
+            Rc(bx0, ty0, bw, bh, A(K(0x15101f), 0.95f));
+            Rc(bx0, ty0, bw, 1, pink); Rc(bx0, ty0 + bh - 1f, bw, 1, pink); Rc(bx0, ty0, 1, bh, pink); Rc(bx0 + bw - 1f, ty0, 1, bh, pink);
+            Rc(bx0 + 2f, ty0 + 2f, bw - 4f, 1, A(gold, 0.5f + 0.5f * lit)); Rc(bx0 + 2f, ty0 + bh - 3f, bw - 4f, 1, A(gold, 0.5f + 0.5f * lit));
+            for (int i = 0; i < 6; i++) { Rc(bx0 + 2f + i * 3f, ty0 + 3f, 2, 2, (i & 1) == 0 ? K(0xe8362a) : orange); Rc(bx0 + bw - 4f - i * 3f, ty0 + 3f, 2, 2, (i & 1) == 0 ? gold : orange); }   // stripe ends in the car's colours
+            Txt("DUSK TOURNAMENT", bx0, ty0 + 3f, bw, 10f, capStyle, new Color(1f, 0.88f, 0.5f, 0.55f + 0.45f * lit), 0.4f);
         }
 
         // ---------------- story cards ----------------
