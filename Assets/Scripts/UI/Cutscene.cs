@@ -299,6 +299,8 @@ namespace DuskDrift
                 float f = i / (float)(bands - 1);
                 Rc(0, horizon * i / bands, VW, horizon / bands + 1.2f, Color.Lerp(top, hor, f * f * (3f - 2f * f)));
             }
+            // the far dunes dip below the horizon line: keep sky colour behind them so no black shows through
+            Rc(0, horizon, VW, 12f, hor);
             // stars when it gets dark
             float night = Mathf.Clamp01((tod - 1.3f) / 0.5f);
             if (night > 0f)
