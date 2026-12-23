@@ -115,17 +115,6 @@ namespace DuskDrift
                 for (int s = best + 12; s < best + len; s += 10)
                     for (int lane = w.LaneMin; lane <= w.LaneMax; lane++)
                         AddHazard(HazardKind.Barrier, s * RoadTrack.SegLen, RoadTrack.LaneX(lane), left ? 1 : -1);
-                AddHazard(HazardKind.Pothole, (best + 8) * RoadTrack.SegLen, RoadTrack.LaneX(w.LaneMin), 0);
-            }
-
-            // --- Potholes scattered in the open lanes ---
-            int potholes = N / 70;
-            for (int i = 0; i < potholes; i++)
-            {
-                float z = R01(rng, 0.06f, 0.97f) * L;
-                int lane = rng.Next(RoadTrack.Lanes);
-                if (ClosedAt(z, lane) || ClosedAt(z + 2000f, lane) || t.InJumpZone(z)) continue;
-                AddHazard(HazardKind.Pothole, z, RoadTrack.LaneX(lane) + (Rr() - 0.5f) * 0.12f, 0);
             }
 
             // --- Coins: short lines that weave between lanes ---

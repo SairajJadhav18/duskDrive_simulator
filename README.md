@@ -63,7 +63,7 @@ The road and sprites use an unlit shader found by name at runtime. In a standalo
 - **Race**: number of rivals, laps, AI skill range and your name are on GameBootstrap.
 - **Cars**: `Core/CarSpec` holds each car's numbers; the garage stat bars are worked out from them, so the sheet never lies.
 - **Tracks**: `Levels/LevelTheme` holds each level's colours, sky, horizon layers, layout (top-down control points that also drive the minimap), hills and scenery rules.
-- **Obstacles**: `Race/RaceWorld.BuildCourse` places road works, potholes, coins, item boxes, shield orbs and traffic.
+- **Obstacles**: `Race/RaceWorld.BuildCourse` places road works, coins, item boxes, shield orbs and traffic.
 - **Bend physics**: `RaceWorld.Centrifugal` sets how hard bends throw you outwards.
 - **Tunnels and the jump**: `LevelTheme.tunnels` (segment ranges), `pointToPoint` and `finaleJump`; the ramp height is in `LevelKit.BuildTrack`, gravity and the launch cap in `Racer.Gravity` / `Racer.MaxLaunch`.
 
