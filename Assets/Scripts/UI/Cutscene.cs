@@ -1211,7 +1211,7 @@ namespace DuskDrift
             }
 
             zm = 1f;
-            float bars = 12f * Smooth(u / 1.2f);
+            float bars = 12f * Smooth(u / 1.2f) * (1f - Smooth((u - (Pro - 0.9f)) / 0.9f));        // the letterbox slides away into the story
             Rc(0, 0, VW, bars, Color.black); Rc(0, VH - bars - 8f, VW, bars + 8f, Color.black);
             if (u > 0.6f && u < 3.0f)
                 Txt(Typed("Dawn in the Dusk Desert.", u - 0.6f, 24f), 14f, VH - 8f - bars + 1f, VW - 28f, 12f, capStyle, new Color(1f, 0.96f, 0.86f, Mathf.Clamp01((3.0f - u) / 0.4f)));
