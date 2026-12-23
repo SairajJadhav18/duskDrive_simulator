@@ -17,7 +17,9 @@ namespace DuskDrift
         public const string IntroSeenKey = "DuskDrift.IntroSeen";
         const int VW = 320, VH = 180;
         const float Pro = 13.2f;         // wake-up prologue (with his first lines) before the old story starts
-        const float GateDx = 110f;       // how far past the car the tournament gate stands
+        const float StageCam = 340f;     // the camera for the repair montage and the ending: he is on the left, the car in the middle, the road runs off to the right
+        const float VPx = 300f, VPy = 112f;   // where the road meets the horizon
+        const float GateK = 0.5f;        // the tournament gate stands half-way down the road, at half size
         const float Hold = 9.5f;         // fireworks scene, inserted once the car is finished
         const float HoldAt = 29.9f;      // story time the story freezes at while the fireworks play
         const float IntroLength = 42f + Pro + Hold;
@@ -1426,8 +1428,6 @@ namespace DuskDrift
             else if (st >= HoldAt)
             {
                 hold = true; holdU = st - HoldAt; st = HoldAt;
-                float pan = 130f * Smooth(holdU / 2.4f) * (1f - Smooth((holdU - (Hold - 1.8f)) / 1.6f));
-                camPan = pan;
             }
             t = st;
             DrawStory();
@@ -1465,7 +1465,6 @@ namespace DuskDrift
             zm = z; zfx = sx - 4f; zfy = gy - 7f;
 
             hiScene = true; Desert(cam, tod); hiScene = false;
-            Gantry(CarX + GateDx - cam, tod);
             Car(CarX, cam, tod, new CarPose { buried = 0.9f });
 
             Texture2D pose = Pose();
@@ -1590,7 +1589,6 @@ namespace DuskDrift
             }
         }
 
-        float CarDx(float tt) { float a = tt - 32f; return a <= 0f ? 0f : 35f * a * a; }
 
         void DrawStory()
         {
@@ -1619,11 +1617,11 @@ namespace DuskDrift
             }
             else if (t < 19f)
             {
-                manX = DigX; pose = Work; cam = Mathf.Lerp(DigX - 90f, 260f, Smooth((t - 16.6f) / 1.6f));
+                manX = DigX; pose = Work; cam = Mathf.Lerp(DigX - 90f, StageCam, Smooth((t - 16.6f) / 1.6f));
             }
             else
             {
-                cam = 260f; manX = DigX - 5f; pose = Work;
+                cam = StageCam; manX = DigX - 5f; pose = Work;
             }
 
             // car state through the story
@@ -1646,7 +1644,7 @@ namespace DuskDrift
             if (t > 30.8f) p.driver = true;
             if (t > 28.7f && t < 31.0f) p.shake = 0.7f;                      // the engine fires up and rattles
             if (t > 31.0f && t < 32.2f) p.shake = 2f;
-            if (t >= 32f) { carWx = CarX + CarDx(t); cam = 260f + 0.6f * CarDx(t); p.shake = 0.8f; p.spin = CarDx(t) * 0.5f; }
+            if (t >= 32f) cam = StageCam;
 
             // stage positions for the man during the montage
             float manYOff = 0f;
@@ -1669,14 +1667,21 @@ namespace DuskDrift
             float prevManX = lastManX; lastManX = manX;
             if (t >= 7f && t < 11.6f) flip = false;
 
-            cam += camPan;
 
             // ---- scene ----
             Desert(cam, tod);
             if (hold) Fireworks(holdU);
 
-            // far gantry the race is held under
-            if (hold || t >= HoldAt) Gantry(CarX + GateDx - cam, tod, hold ? Smooth((holdU - 2.2f) / 1.4f) : 1f);       // kept out of sight until the fireworks reveal it
+            // the road and the tournament gate in the distance appear when the fireworks draw his eye
+            float appear = hold ? Smooth((holdU - 1.0f) / 1.2f) : (t >= HoldAt ? 1f : 0f);
+            float gLit = hold ? Smooth((holdU - 2.2f) / 1.4f) : 1f;
+            float gy0 = GroundY(CarX);
+            float gGx = VPx + ((CarX - StageCam) - VPx) * GateK, gGy = VPy + (gy0 - VPy) * GateK;
+            bool driving = t >= 32f;
+            float dTau = Mathf.Max(0f, t - 32.9f), dK = 1f / (1f + 0.4f * dTau * dTau);
+            bool carFirst = driving && dK < GateK * 0.93f;                           // once he is through the opening the gate stands in front of him
+            if (appear > 0.01f) Road(appear, tod, gy0);
+            if (appear > 0.01f && !carFirst) GateAt(gGx, gGy, tod, gLit, appear);
 
             // glint from the car in the distance (7.6 to 11.6)
             if (t > 7.6f && t < 11.8f)
@@ -1689,7 +1694,8 @@ namespace DuskDrift
                     Rc(gx - 3, gy, 7, 1, w); Rc(gx, gy - 3, 1, 7, w); Rc(gx - 1, gy - 1, 3, 3, Color.white);
                 }
             }
-            Car(carWx, cam, tod, p);
+            if (!driving) Car(carWx, cam, tod, p); else DriveCar(tod, gy0);
+            if (appear > 0.01f && carFirst) GateAt(gGx, gGy, tod, gLit, appear);
 
             // dig dust / welding sparks / smoke / paint spray
             if (t >= 16.8f && t < 19f) { float gy = GroundY(DigX); Burst(DigX - cam + 6f, gy - 3f, 16.8f + Mathf.Floor((t - 16.8f) / 0.35f) * 0.35f, 0.35f, 7, Pal(duneNear, tod), 14f, 1f, 1f, 1f, 3f); }
@@ -1714,18 +1720,7 @@ namespace DuskDrift
             }
             // the engine starts
             if (t > 31.0f && t < 32.4f) Puffs(CarX - 62f - cam, GroundY(CarX) - 6f, 31.0f, 1.4f, 7, K(0xcccccc), 6f, -3f, 8f);
-            // dust trail while driving away
-            if (t >= 32f)
-                for (int i = 0; i < 16; i++)
-                {
-                    float age = i * 0.07f;
-                    float tt = t - age;
-                    if (tt < 32f) break;
-                    float wx = CarX + CarDx(tt) - 62f;
-                    float f = age / 1.1f;
-                    float sz = 3f + f * 8f;
-                    Rc(Mathf.Round(wx - cam - sz / 2f), Mathf.Round(GroundY(wx) - 3f - f * 10f - sz / 2f), Mathf.Round(sz), Mathf.Round(sz), A(Pal(duneFar, tod), 0.55f * (1f - f)));
-                }
+            if (driving) DriveDust(tod, gy0);
 
             if (manVisible && t < 30.6f)
             {
@@ -1736,15 +1731,7 @@ namespace DuskDrift
                 if (hold && holdU > 0.4f && holdU < Hold - 1.2f) pose = Cheer;
                 float spd = Mathf.Abs(manX - prevManX) / Mathf.Max(0.001f, Time.unscaledDeltaTime);
                 DrawMan(pose, manX - cam, gy + manYOff + (Hero() != null ? 0f : bob), flip, Mathf.Lerp(1f, 0.55f, tod / 2f), spd);
-                // a spade while digging, a wrench while building
-                if (pose == Work)
-                {
-                    float sw = Mathf.FloorToInt(t / 0.17f) % 2;
-                    bool big = Hero() != null;
-                    float hx = manX - cam + (big ? 9f : 4f), hy = gy + manYOff - (big ? 17f : 0f);
-                    if (t < 19f) { Rc(hx, hy - 6f + sw * 2f + (big ? 0f : 0f), 1, big ? 18f : 7f, K(0x7a5a3a)); Rc(hx - 1f, hy + (big ? 11f : 0f) + sw * 2f, 3, 2, K(0xaab0bc)); }
-                    else { Rc(hx, hy - 8f + sw + (big ? 6f : 0f), 3, 1, K(0xaab0bc)); Rc(hx + 2f, hy - 9f + sw + (big ? 6f : 0f), 1, 3, K(0xaab0bc)); }
-                }
+                DrawTools(manX - cam, gy + manYOff);
                 // an exclamation mark when he spots the glint
                 if (t > 8.5f && t < 10.8f)
                 {
@@ -1777,9 +1764,9 @@ namespace DuskDrift
             }
 
             // fade to the closing title
-            if (t > 35.2f)
+            if (t > 35.7f)
             {
-                float k = Smooth((t - 35.2f) / 0.9f);
+                float k = Smooth((t - 35.7f) / 0.9f);
                 Rc(0, 0, VW, VH, new Color(0.02f, 0.01f, 0.06f, k));
             }
             if (t > 36.4f)
@@ -1795,13 +1782,169 @@ namespace DuskDrift
             }
         }
 
+        // ---------------- the ending: the road, the gate in the distance, and the car turning away and driving in ----------------
+
+        void GateAt(float gx, float gy, float tod, float lit, float appear)
+        {
+            float k = GateK * (0.25f + 0.75f * Ease(appear));            // it rises out of the haze as the fireworks go off
+            zm = k; zfx = gx; zfy = gy;
+            bannerA = Ease(appear);
+            Gantry(gx, gy, tod, lit);
+            zm = 1f;
+        }
+
+        /// <summary>The track he will drive: it runs from the foreground to the horizon at the right, narrowing as it goes.</summary>
+        void Road(float a, float tod, float gy0)
+        {
+            float shade = Mathf.Lerp(1f, 0.6f, tod / 2f);
+            Color asphalt = Mul(K(0x2a2236), shade), edge = K(0xff5c8a), dash = K(0xffd166);
+            float p0x = CarX - StageCam;
+            for (float y = VPy + 2f; y < VH; y += 1f)
+            {
+                float k = (y - VPy) / (gy0 - VPy);                            // 0 at the horizon, 1 where the car stands
+                float cx = VPx + (p0x - VPx) * k, hw = 3f + 68f * k;
+                Rc(cx - hw, y, hw * 2f, 1, A(asphalt, a));
+                Rc(cx - hw, y, Mathf.Max(1f, hw * 0.05f), 1, A(edge, a)); Rc(cx + hw - Mathf.Max(1f, hw * 0.05f), y, Mathf.Max(1f, hw * 0.05f), 1, A(edge, a));
+                if (((int)(8f / Mathf.Max(0.05f, k)) & 1) == 0) Rc(cx - Mathf.Max(0.5f, hw * 0.03f), y, Mathf.Max(1f, hw * 0.06f), 1, A(dash, a * 0.85f));
+            }
+        }
+
+        const float DriveS = 0.5f;
+        static readonly float[] driveFoot = { 220, 228, 232, 233, 234, 234, 235, 235, 235, 236 };
+        static readonly float[] driveCx = { 124, 124, 123, 123, 124, 126, 127, 127, 128, 128 };
+        Texture2D driveTex; bool driveTried;
+
+        Texture2D DriveTexture()
+        {
+            if (driveTried) return driveTex;
+            driveTried = true;
+            var ta = Resources.Load<TextAsset>("Intro/drive");
+            if (ta == null) return null;
+            var t2 = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!t2.LoadImage(ta.bytes)) return null;
+            t2.filterMode = FilterMode.Bilinear; t2.wrapMode = TextureWrapMode.Clamp;      // smooth when it shrinks into the distance
+            driveTex = t2;
+            return driveTex;
+        }
+
+        /// <summary>Where the car is on screen for a given depth factor k (1 = where it stands, 0 = the horizon).</summary>
+        static void DrivePoint(float k, float gy0, out float px, out float py)
+        {
+            px = VPx + ((CarX - StageCam) - VPx) * k; py = VPy + (gy0 - VPy) * k;
+        }
+
+        void DriveCar(float tod, float gy0)
+        {
+            var tex = DriveTexture();
+            float tt = t - 32f;
+            float turn = Smooth(tt / 0.9f);
+            int f = Mathf.Clamp(Mathf.RoundToInt(turn * 9f), 0, 9);
+            float tau = Mathf.Max(0f, t - 32.9f), k = 1f / (1f + 0.4f * tau * tau);
+            float px, py; DrivePoint(k, gy0, out px, out py);
+            float shade = Mathf.Lerp(1f, 0.55f, tod / 2f);
+            float sh = Mathf.Lerp(1f, 0.6f, turn);
+            Rc(px - 58f * k * sh, py - 1f * k, 116f * k * sh, Mathf.Max(1f, 3f * k), new Color(0f, 0f, 0f, 0.28f));
+            if (tex == null) return;
+            float S = DriveS * k;
+            float jolt = tau > 0f ? Mathf.Sin(t * 30f) * 0.4f * k : 0f;
+            Tex(tex, px - driveCx[f] * S, py - driveFoot[f] * S + 1.5f * k + jolt, 256f * S, 256f * S, new Rect(f / 10f, 0f, 0.1f, 1f), 1f);
+        }
+
+        void DriveDust(float tod, float gy0)
+        {
+            Color d = Pal(duneFar, tod);
+            for (int i = 0; i < 18; i++)
+            {
+                float age = i * 0.07f, tt = t - age;
+                if (tt < 32.6f) break;
+                float tau = Mathf.Max(0f, tt - 32.9f), k = 1f / (1f + 0.4f * tau * tau);
+                float px, py; DrivePoint(k, gy0, out px, out py);
+                float f = age / 1.3f, sz = (3f + f * 9f) * (0.4f + 0.6f * k);
+                Rc(px - sz / 2f + Hs(i * 3.1f) * 3f * k, py - 2f * k - f * 8f * k - sz / 2f, sz, sz, A(d, 0.5f * (1f - f)));
+            }
+        }
+
+        // ---------------- tools that pop out ----------------
+
+        const string ToolPal = "sSwWrykt";
+        static readonly string[] toolShovel =
+        {
+            "........WW", ".......Ww.", "......Ww..", ".....Ww...", "....Ww....", "..ssw.....", ".sSss.....", "sSsss.....", "sSss......", ".ss......."
+        };
+        static readonly string[] toolLug =
+        {
+            "s........s", ".s......s.", "..s....s..", "...s..s...", "....ss....", "....ss....", "...s..s...", "..s....s..", ".s......s.", "s........s"
+        };
+        static readonly string[] toolSpanner =
+        {
+            "..ss.ss...", "..s...s...", "..ss.ss...", "...sSs....", "....sS....", "....sS....", ".....sS...", ".....sS...", "......sS..", "......ss.."
+        };
+        static readonly string[] toolSpray =
+        {
+            "....yy....", "...kkkk...", "..rrrrrr..", "..rWWWWr..", "..rrrrrr..", "..rWrrWr..", "..rrrrrr..", "..ssssss..", "..ssssss..", "..SSSSSS.."
+        };
+        static readonly string[] toolBulb =
+        {
+            "...yyyy...", "..yyyyyy..", "..yywwyy..", "..yyyyyy..", "...yyyy...", "...ssss...", "...SsSs...", "...ssss...", "....SS....", ".........."
+        };
+
+        Color ToolColor(char c)
+        {
+            switch (c)
+            {
+                case 's': return K(0xc4cad6); case 'S': return K(0x6a7284); case 'w': return K(0xb07a3a); case 'W': return K(0x7a4f24);
+                case 'r': return K(0xe8362a); case 'y': return K(0xffd23a); case 'k': return K(0x1a141f);
+            }
+            return Color.clear;
+        }
+
+        void DrawTool(string[] ic, float cx, float cy, float scale, float age)
+        {
+            float pop = age < 0.4f ? 1f + 0.4f * Mathf.Sin(age / 0.4f * Mathf.PI) * (1f - age / 0.4f) + Mathf.Sin(age / 0.4f * Mathf.PI * 0.5f) * 0f : 1f;
+            float s = scale * (age < 0.4f ? Ease(age / 0.25f) * (1f + 0.35f * Mathf.Sin(Mathf.Clamp01(age / 0.4f) * Mathf.PI)) : 1f);
+            float w = ic[0].Length * s, h = ic.Length * s;
+            float x0 = cx - w / 2f, y0 = cy - h / 2f - Mathf.Sin(age * 5f) * 0.8f;
+            Color ink = new Color(0.1f, 0.07f, 0.16f, 0.9f);
+            for (int r = 0; r < ic.Length; r++)
+                for (int c = 0; c < ic[r].Length; c++)
+                    if (ic[r][c] != '.')
+                    {
+                        float px = x0 + c * s, py = y0 + r * s;
+                        Rc(px - s * 0.5f, py, s * 2f, s, ink); Rc(px, py - s * 0.5f, s, s * 2f, ink);
+                    }
+            for (int r = 0; r < ic.Length; r++)
+                for (int c = 0; c < ic[r].Length; c++)
+                    if (ic[r][c] != '.') Rc(x0 + c * s, y0 + r * s, s, s, ToolColor(ic[r][c]));
+            if (age < 0.35f)
+                for (int i = 0; i < 6; i++)                                   // a little burst of sparkle as it pops out
+                {
+                    float an = i * 1.047f + 0.5f, d = (4f + age * 40f) * scale;
+                    Rc(cx + Mathf.Cos(an) * d, cy + Mathf.Sin(an) * d, 1.5f, 1.5f, new Color(1f, 0.95f, 0.6f, 1f - age / 0.35f));
+                }
+        }
+
+        /// <summary>The tool he is using pops out beside his hands (a shovel to dig, then a lug wrench, a spanner, a spray can and a bulb).</summary>
+        void DrawTools(float hx, float gy)
+        {
+            string[] ic = null; float t0 = 0f, t1 = 0f;
+            if (t >= 16.7f && t < 19.0f) { ic = toolShovel; t0 = 16.7f; t1 = 19.0f; }
+            else if (t >= 19.4f && t < 21.9f) { ic = toolLug; t0 = 19.4f; t1 = 21.9f; }
+            else if (t >= 22.0f && t < 24.2f) { ic = toolSpanner; t0 = 22.0f; t1 = 24.2f; }
+            else if (t >= 24.4f && t < 28.0f) { ic = toolSpray; t0 = 24.4f; t1 = 28.0f; }
+            else if (t >= 28.1f && t < 28.9f) { ic = toolBulb; t0 = 28.1f; t1 = 28.9f; }
+            if (ic == null) return;
+            float age = t - t0, left = t1 - t;
+            float fade = Mathf.Clamp01(left / 0.2f);
+            float s = 1.5f * (0.5f + 0.5f * fade);
+            DrawTool(ic, hx + 17f, gy - 36f - (1f - fade) * 6f, s, age);
+        }
+
         static float carX0(float wx, float cam) => wx - cam;
 
         /// <summary>The tournament entrance: two steel pylons with a lit crossbeam, a hanging banner, flags, floodlights and a grandstand on each side.</summary>
-        void Gantry(float x, float tod, float lit = 0f)
+        float bannerA = 1f;
+        void Gantry(float x, float gy, float tod, float lit = 0f)
         {
-            if (x < -150f || x > VW + 150f) return;
-            float gy = GroundY(CarX + GateDx);
             float T = Time.unscaledTime;
             float sh = Mathf.Lerp(1f, 0.6f, tod / 2f);
             Color steelDk = Mul(K(0x2b2d44), sh), steel = Mul(K(0x5a6283), sh), steelHi = Mul(K(0x8b94b8), sh), dark = K(0x15101f);
@@ -1929,7 +2072,13 @@ namespace DuskDrift
             Rc(bx0, ty0, bw, 1, pink); Rc(bx0, ty0 + bh - 1f, bw, 1, pink); Rc(bx0, ty0, 1, bh, pink); Rc(bx0 + bw - 1f, ty0, 1, bh, pink);
             Rc(bx0 + 2f, ty0 + 2f, bw - 4f, 1, A(gold, 0.5f + 0.5f * lit)); Rc(bx0 + 2f, ty0 + bh - 3f, bw - 4f, 1, A(gold, 0.5f + 0.5f * lit));
             for (int i = 0; i < 6; i++) { Rc(bx0 + 2f + i * 3f, ty0 + 3f, 2, 2, (i & 1) == 0 ? K(0xe8362a) : orange); Rc(bx0 + bw - 4f - i * 3f, ty0 + 3f, 2, 2, (i & 1) == 0 ? gold : orange); }   // stripe ends in the car's colours
-            Txt("DUSK TOURNAMENT", bx0, ty0 + 3f, bw, 10f, capStyle, new Color(1f, 0.88f, 0.5f, 0.55f + 0.45f * lit), 0.4f);
+            {
+                // text is not scaled by the zoom, so map its box and font through it by hand
+                float k = zm, zx0 = (bx0 - zfx) * k + zfx, zy0 = (ty0 + 3f - zfy) * k + zfy;
+                int fs = capStyle.fontSize; capStyle.fontSize = Mathf.Max(6, Mathf.RoundToInt(fs * k));
+                Txt("DUSK TOURNAMENT", zx0, zy0, bw * k, 10f * k, capStyle, new Color(1f, 0.88f, 0.5f, (0.55f + 0.45f * lit) * bannerA), 0.4f * k);
+                capStyle.fontSize = fs;
+            }
         }
 
         // ---------------- story cards ----------------
