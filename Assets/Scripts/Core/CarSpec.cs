@@ -30,10 +30,14 @@ namespace DuskDrift
 
         // ---------- chase-view driving numbers (world units: the road is 2000 wide, a segment is 200 long) ----------
 
+        /// <summary>GAME PACE: scales every car's top speed, traffic speeds and the bend reference together. 1 = original, lower = slower.</summary>
+        public const float PaceScale = 0.85f;
+        /// <summary>World units per second per point of maxSpeed (before PaceScale).</summary>
+        public const float UnitsPerSpeed = 650f;
         /// <summary>Speed that the bend physics is measured against (the racecar's top speed).</summary>
-        public const float ReferenceSpeed = 19f * 650f;
+        public const float ReferenceSpeed = 19f * UnitsPerSpeed * PaceScale;
         /// <summary>Top speed in world units per second.</summary>
-        public float TopSpeed => maxSpeed * 650f;
+        public float TopSpeed => maxSpeed * UnitsPerSpeed * PaceScale;
         public float Accel => acceleration * 150f;
         public float Brake => brakeForce * 420f;
         /// <summary>Sideways speed at full lock and full speed, in road half-widths per second.</summary>

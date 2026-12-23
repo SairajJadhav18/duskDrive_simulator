@@ -18,34 +18,49 @@ namespace DuskDrift
             return cv;
         }
 
-        /// <summary>Spiked iron ball.</summary>
+        /// <summary>Spiked iron ball with a bright rim so it reads against dark castle walls.</summary>
         public static PixelCanvas Ball()
         {
             var cv = new PixelCanvas(24) { Wrap = false };
-            Color dark = C("#1B1620"), mid = C("#4A4455"), lite = C("#8E869C");
+            Color outline = C("#0B080E"), rim = C("#C9C2D6"), dark = C("#2A2433"), mid = C("#5E566C"), lite = C("#A79FB8"), red = C("#E0383E");
             for (int i = 0; i < 8; i++)
             {
                 float a = i * Mathf.PI / 4f;
-                cv.Line(12 + Mathf.Cos(a) * 8f, 12 + Mathf.Sin(a) * 8f, 12 + Mathf.Cos(a) * 11.5f, 12 + Mathf.Sin(a) * 11.5f, 2f, dark);
+                cv.Line(12 + Mathf.Cos(a) * 8f, 12 + Mathf.Sin(a) * 8f, 12 + Mathf.Cos(a) * 11.5f, 12 + Mathf.Sin(a) * 11.5f, 3f, outline);
+                cv.Line(12 + Mathf.Cos(a) * 8f, 12 + Mathf.Sin(a) * 8f, 12 + Mathf.Cos(a) * 10.5f, 12 + Mathf.Sin(a) * 10.5f, 1.5f, rim);
             }
-            cv.Disc(12, 12, 8.5f, dark);
-            cv.Disc(12, 12, 7.5f, mid);
+            cv.Disc(12, 12, 9.5f, outline);
+            cv.Disc(12, 12, 8.6f, rim);
+            cv.Disc(12, 12, 7.8f, dark);
+            cv.Disc(12, 12, 6.8f, mid);
             cv.Disc(10, 14, 4.5f, lite);
+            cv.Rect(5, 11, 19, 12, red);     // warning band round the middle
             cv.Disc(9, 15, 2f, Color.white);
-            cv.Rect(11, 20, 12, 22, dark);   // eye bolt
+            cv.Rect(11, 20, 12, 22, outline);   // eye bolt
             return cv;
         }
 
         public static PixelCanvas Chain()
         {
             var cv = new PixelCanvas(8) { Wrap = false };
-            Color dark = C("#1B1620"), lite = C("#7D7589");
+            Color outline = C("#0B080E"), lite = C("#D3CDDF"), mid = C("#8A829A");
             for (int y = 0; y < 8; y++)
             {
                 bool link = y % 4 < 2;
-                cv.Rect(link ? 2 : 3, y, link ? 5 : 4, y, link ? lite : dark);
-                if (link) { cv.Plot(1, y, dark); cv.Plot(6, y, dark); }
+                if (link) { cv.Rect(1, y, 6, y, outline); cv.Rect(2, y, 5, y, y % 4 == 0 ? lite : mid); }
+                else cv.Rect(3, y, 4, y, outline);
             }
+            return cv;
+        }
+
+        /// <summary>Flat hazard-striped strip laid across the road under the swing, so the danger zone is visible early.</summary>
+        public static PixelCanvas WarnStrip()
+        {
+            var cv = new PixelCanvas(32) { Wrap = false };
+            Color yel = new Color(1f, 0.78f, 0.1f, 0.85f), blk = new Color(0.08f, 0.05f, 0.06f, 0.85f);
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 32; x++)
+                    cv.Plot(x, y, ((x + y) / 4) % 2 == 0 ? yel : blk);
             return cv;
         }
 
@@ -64,7 +79,7 @@ namespace DuskDrift
         public static PixelCanvas Beam()
         {
             var cv = new PixelCanvas(32) { Wrap = false };
-            Color red = C("#D8343F"), blk = C("#1A0F14");
+            Color red = C("#FFC21A"), blk = C("#1A0F14");   // yellow and black, easier to spot than red on dark stone
             for (int y = 0; y < 32; y++)
                 for (int x = 0; x < 32; x++)
                     cv.Plot(x, y, ((x + y) / 4) % 2 == 0 ? red : blk);

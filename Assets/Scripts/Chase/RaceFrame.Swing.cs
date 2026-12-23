@@ -5,7 +5,7 @@ namespace DuskDrift
     /// <summary>Draws the swinging hazards: wrecking ball gantries (castle) and bomber planes with their bombs (beach).</summary>
     public partial class RaceFrame
     {
-        int ballId, chainId, pylonId, beamId, planeId, planeShadowId, bombId, reticleId, blastId, scorchId, shadowId;
+        int ballId, chainId, pylonId, beamId, warnId, planeId, planeShadowId, bombId, reticleId, blastId, scorchId, shadowId;
 
         void InitSwingArt()
         {
@@ -18,6 +18,7 @@ namespace DuskDrift
                 chainId = Atlas.Add(SwingSprites.Chain());
                 pylonId = Atlas.Add(SwingSprites.Pylon());
                 beamId = Atlas.Add(SwingSprites.Beam());
+                warnId = Atlas.Add(SwingSprites.WarnStrip());
             }
             if (World.Swing.Runs.Count > 0)
             {
@@ -46,16 +47,20 @@ namespace DuskDrift
                 float beamW = postX * 2f * RoadTrack.HalfWidth + postW;
                 Stand(beamId, b.Z, 0f, beamW, SwingHazards.BallPivotHeight, Color.white, 0f, false, 120f / beamW);
 
-                // the shadow sweeps the road and darkens as the ball comes low: that is the warning
+                // warning strip across the whole road under the gantry; it pulses faster while the ball is low
                 float low = Mathf.Clamp01(1f - b.Height / 1200f);
-                Flat(shadowId, b.Z, b.X, 420f, 380f, new Color(1f, 1f, 1f, 0.35f + 0.65f * low));
+                float pulse = b.Dangerous ? 0.65f + 0.35f * Mathf.Sin(time * 18f) : 0.4f;
+                Flat(warnId, b.Z, 0f, RoadTrack.HalfWidth * 2f, 90f, new Color(1f, 1f, 1f, pulse));
 
-                // chain from the pivot to the ball, and the ball itself
-                float len = SwingHazards.BallChain, thick = 46f, s = Mathf.Sin(b.Angle), c = Mathf.Cos(b.Angle);
+                // the shadow sweeps the road and darkens as the ball comes low
+                Flat(shadowId, b.Z, b.X, 520f, 460f, new Color(1f, 1f, 1f, 0.45f + 0.55f * low));
+
+                // chain from the pivot to the ball, and the ball itself (red glow while it is low enough to hit)
+                float len = SwingHazards.BallChain, thick = 64f, s = Mathf.Sin(b.Angle), c = Mathf.Cos(b.Angle);
                 float midX = s * len * 0.5f / RoadTrack.HalfWidth, midH = SwingHazards.BallPivotHeight - c * len * 0.5f;
                 Stand(chainId, b.Z - 10f, midX, thick, midH - len * 0.5f, Color.white, 0f, false, len / thick, b.Angle);
-                float r = SwingHazards.BallRadius;
-                Stand(ballId, b.Z - 20f, b.X, r * 2f, b.Height - r, b.Dangerous ? Color.white : new Color(0.85f, 0.85f, 0.9f, 1f), 0f, false, 1f, b.Angle * 0.5f);
+                float r = SwingHazards.BallRadius * 1.2f;
+                Stand(ballId, b.Z - 20f, b.X, r * 2f, b.Height - r, b.Dangerous ? new Color(1f, 0.7f, 0.7f, 1f) : Color.white, 0f, false, 1f, b.Angle * 0.5f);
             }
 
             foreach (var run in sw.Runs)
