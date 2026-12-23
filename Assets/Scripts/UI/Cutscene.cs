@@ -723,6 +723,7 @@ namespace DuskDrift
         void CarSprite(Texture2D tex, float tod, CarPose p)
         {
             float wheelsDone = Mathf.Min(p.wheelF, p.wheelR);
+            float groundY = carGy; carGy += 3f;            // the tyres sink slightly into the sand
             float low = 5.5f * (1f - wheelsDone) + p.dip;
             float x0 = Mathf.Round(carX - CarCW * CarS / 2f), y0 = Mathf.Round(carGy - CarGroundRow * CarS + low);
             float W = CarCW * CarS, H = CarCH * CarS;
@@ -753,6 +754,7 @@ namespace DuskDrift
                 Rc(nx + 1, ny - 1, 20 * fl, 2, new Color(1f, 1f, 0.9f, 0.25f));
             }
 
+            carGy = groundY;
             // the car settles into the sand: a short flat pad of sand over the soles of the tyres, a soft shadow on it
             if (!flatGround)
             {
