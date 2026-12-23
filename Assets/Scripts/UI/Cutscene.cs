@@ -16,7 +16,7 @@ namespace DuskDrift
 
         public const string IntroSeenKey = "DuskDrift.IntroSeen";
         const int VW = 320, VH = 180;
-        const float Pro = 6.6f;          // wake-up prologue before the old story starts
+        const float Pro = 13.2f;         // wake-up prologue (with his first lines) before the old story starts
         const float GateDx = 110f;       // how far past the car the tournament gate stands
         const float Hold = 9.5f;         // fireworks scene, inserted once the car is finished
         const float HoldAt = 29.9f;      // story time the story freezes at while the fireworks play
@@ -210,6 +210,7 @@ namespace DuskDrift
             subStyle = Make(6.8f, TextAnchor.UpperCenter, FontStyle.Bold);
             tagStyle = Make(5.2f, TextAnchor.MiddleLeft, FontStyle.Bold);
             hintStyle = Make(5f, TextAnchor.MiddleRight, FontStyle.Normal);
+            bubStyle = Make(5.3f, TextAnchor.UpperCenter, FontStyle.Bold);
         }
 
         void Txt(string s, float x, float y, float w, float h, GUIStyle st, Color c, float shadow = 0.7f)
@@ -1315,31 +1316,98 @@ namespace DuskDrift
 
         // ---------------- the intro ----------------
 
-        static readonly float[] capT = { 0.8f, 7.4f, 11.6f, 17.0f, 19.3f, 24.3f, 28.6f, 31.2f };
-        static readonly string[] capS =
+        // ---------------- his words: comic speech bubbles ----------------
+
+        struct SayLine { public float t, life; public string s; public char emote; public SayLine(float t, float life, string s, char e) { this.t = t; this.life = life; this.s = s; emote = e; } }
+
+        // wake-up (real intro time)
+        static readonly SayLine[] wakeLines =
         {
-            "Somewhere in the Dusk Desert... a driver with no ride, no water and no plan.",
-            "Then, far off in the sand, a glint.",
-            "Something big. Something metal.",
-            "A rusted scrap car body. No wheels. No engine. No paint.",
-            "He had a wrench, a pile of junk, and a dream.",
-            "Day after day, bolt by bolt...",
-            "...until the shell became a racer.",
-            "A race was starting at the edge of the desert. He entered."
+            new SayLine(3.1f, 3.7f, "Huh! Where am I? I was sleeping in my cozy bed, getting ready for college.", '?'),
+            new SayLine(6.9f, 3.4f, "What place is this, and why am I in the middle of a scorching desert?", '?'),
+            new SayLine(10.4f, 2.5f, "Where are my parents... and my siblings?", 'd'),
         };
+        // story time
+        static readonly SayLine[] storyLines =
+        {
+            new SayLine(8.0f, 3.6f, "What is that? A big mound... wait, something is sticking out!", '!'),
+            new SayLine(16.9f, 4.4f, "Oh wait a minute... this is a car! Maybe I can put my mechanical skills to the test.", '*'),
+            new SayLine(20.9f, 1.6f, "Huss!", 'd'),
+            new SayLine(23.0f, 1.6f, "Huss!", 'd'),
+            new SayLine(25.2f, 1.6f, "Huss!", 'd'),
+            new SayLine(26.9f, 1.6f, "This should work.", '*'),
+            new SayLine(28.7f, 1.15f, "Awesome! It fired up!", '!'),
+        };
+        // the fireworks hold (seconds into the hold)
+        static readonly SayLine[] holdLines =
+        {
+            new SayLine(0.5f, 3.0f, "What's that in the distance?", '?'),
+            new SayLine(3.7f, 3.0f, "That could be my way out!", '!'),
+        };
+
+        GUIStyle bubStyle;
+        int sayId = -1, sayChars;
+
+        static readonly string[] glyphQ = { ".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.." };
+        static readonly string[] glyphX = { "..#..", "..#..", "..#..", "..#..", "..#..", ".....", "..#.." };
+        static readonly string[] glyphD = { "..#..", "..#..", ".###.", "#####", "#####", ".###." };
+        static readonly string[] glyphS = { "..#..", ".###.", "#####", ".###.", "..#.." };
+
+        void Glyph(string[] g, float x, float y, Color c)
+        {
+            Color ink = new Color(0.1f, 0.07f, 0.16f, c.a);
+            for (int r = 0; r < g.Length; r++)
+                for (int k = 0; k < g[r].Length; k++)
+                    if (g[r][k] == '#')
+                    {
+                        Rc(x + k + 1f, y + r + 1f, 1, 1, ink); Rc(x + k - 1f, y + r, 1, 1, ink); Rc(x + k, y + r - 1f, 1, 1, ink); Rc(x + k + 1f, y + r - 1f, 1, 1, ink);
+                    }
+            for (int r = 0; r < g.Length; r++)
+                for (int k = 0; k < g[r].Length; k++)
+                    if (g[r][k] == '#') Rc(x + k, y + r, 1, 1, c);
+        }
+
+        /// <summary>A speech bubble above (ax, ay) in screen units: it types out with a talking blip per couple of letters, and a small comic mark shows how he feels.</summary>
+        void Say(int id, string text, float age, float life, float ax, float ay, char emote)
+        {
+            if (age < 0f || age > life) return;
+            float a = Mathf.Clamp01(age / 0.12f) * Mathf.Clamp01((life - age) / 0.25f);
+            if (a <= 0.01f || bubStyle == null) return;
+            int n = Mathf.Clamp(Mathf.FloorToInt(age * 26f), 0, text.Length);
+            if (id != sayId) { sayId = id; sayChars = 0; }
+            if (n > sayChars)
+            {
+                if (text[n - 1] != ' ' && (n & 1) == 0) GameAudio.Play(Sfx.Click, 0.22f, 1.55f + Hs(n * 1.7f) * 0.5f);
+                sayChars = n;
+            }
+            float w = Mathf.Clamp(text.Length * 3.15f + 12f, 36f, 132f);
+            int lines = Mathf.CeilToInt(text.Length * 3.4f / (w - 12f));
+            float h = lines * 7.4f + 7f;
+            float bx = Mathf.Clamp(ax - w / 2f, 4f, VW - 4f - w);
+            float by = Mathf.Max(15f, ay - h - 8f);
+            Color ink = new Color(0.1f, 0.07f, 0.16f, a), paper = new Color(1f, 0.98f, 0.92f, a);
+            Rc(bx, by + 2f, w, h - 4f, ink); Rc(bx + 2f, by, w - 4f, h, ink); Rc(bx + 1f, by + 1f, w - 2f, h - 2f, ink);
+            Rc(bx + 1f, by + 3f, w - 2f, h - 6f, paper); Rc(bx + 3f, by + 1f, w - 6f, h - 2f, paper); Rc(bx + 2f, by + 2f, w - 4f, h - 4f, paper);
+            // the tail points at his head
+            float tx = Mathf.Clamp(ax, bx + 9f, bx + w - 9f);
+            for (int k = 0; k < 6; k++)
+            {
+                float lean = (ax - tx) * (k / 6f) * 0.6f;
+                Rc(tx - 4f + k * 0.5f + lean, by + h - 2f + k, 8f - k * 1.3f, 1, ink);
+                if (k < 5) Rc(tx - 3f + k * 0.5f + lean, by + h - 2f + k, 6f - k * 1.3f, 1, paper);
+            }
+            bubStyle.normal.textColor = new Color(0.1f, 0.07f, 0.16f, a);
+            GUI.Label(new Rect((bx + 5f) * sc, (by + 3.2f) * sc, (w - 10f) * sc, (h - 4f) * sc), text.Substring(0, n), bubStyle);
+            // comic mark above the bubble's corner
+            float pop = 1f + 0.12f * Mathf.Sin(age * 14f);
+            string[] g = emote == '?' ? glyphQ : (emote == '!' ? glyphX : (emote == 'd' ? glyphD : glyphS));
+            Color mc = emote == '?' ? new Color(1f, 0.85f, 0.3f, a) : (emote == '!' ? new Color(1f, 0.35f, 0.4f, a) : (emote == 'd' ? new Color(0.5f, 0.85f, 1f, a) : new Color(1f, 0.9f, 0.4f, a)));
+            Glyph(g, bx + w - 10f, by - 8f - (pop - 1f) * 20f, mc);
+        }
 
         // ---------------- intro wrapper: wake-up, story, fireworks ----------------
 
         bool hold, hiScene; float holdU, camPan, lastManX, bakeDoneU = -1f;
-
-        static readonly float[] holdCapT = { 0.3f, 3.0f, 5.6f, 7.6f };
-        static readonly string[] holdCap =
-        {
-            "Then the sky lit up. Fireworks, out here in the middle of nowhere.",
-            "Far past the dunes, engines roared and searchlights swept the night.",
-            "A whole world of racing he never knew existed.",
-            "The Dusk Tournament starts tonight. He wanted in."
-        };
 
         // firework launch times (seconds into the hold), screen x, burst height, colour
         static readonly float[] fwT = { 0.5f, 0.9f, 1.4f, 1.8f, 2.3f, 2.7f, 3.2f, 3.6f, 4.1f, 4.5f, 5.0f, 5.4f, 5.9f, 6.3f, 6.8f, 7.2f, 7.6f };
@@ -1368,10 +1436,19 @@ namespace DuskDrift
         }
 
         /// <summary>The opening: he sleeps in the sand under his hat at sunrise, wakes, the camera pushes in, then he sits up, stretches and stands.</summary>
-        void DrawWake(float u)
+        // The wake-up animation has its own clock: it holds on the sitting pose while he talks, then carries on (stretch, stand) at a slightly quicker pace.
+        static float WakeTime(float ur)
+        {
+            if (ur < 3.4f) return ur;
+            if (ur < 10.4f) return 3.4f;
+            return 3.4f + (ur - 10.4f) * (6.6f - 3.4f) / (Pro - 10.4f);
+        }
+
+        void DrawWake(float ur)
         {
             const float cam = -90f;
-            if (u < 0.05f && ScenePrebaked) bakeDoneU = u;
+            float u = WakeTime(ur);
+            if (ur < 0.05f && ScenePrebaked) bakeDoneU = ur;
             if (!ScenePrebaked)
             {
                 // the hi-res backdrop is baked a slice a frame behind a black screen
@@ -1379,8 +1456,8 @@ namespace DuskDrift
                 Rc(0, 0, VW, VH, Color.black);
                 return;
             }
-            if (bakeDoneU < 0f) bakeDoneU = u;
-            float tod = Mathf.Lerp(-0.14f, 0f, u / Pro);
+            if (bakeDoneU < 0f) bakeDoneU = ur;
+            float tod = Mathf.Lerp(-0.14f, 0f, ur / Pro);
             float sx = 90f, gy = GroundY(0f);
 
             // camera: slow push-in as he stirs, hold on his face, ease back out as he stands
@@ -1408,7 +1485,9 @@ namespace DuskDrift
                 float rise = cell == 0 ? 0f : Smooth((u - 2.9f) / 0.5f);
                 float x0 = sx - 46f * S, y0 = gy - PoseGround * S;      // the cells' sand line
                 if (cell == 0 && u > 2.3f) y0 -= Mathf.Round(Smooth((u - 2.3f) / 0.6f) * 1f);          // props himself up a touch
-                Tex(pose, x0, y0, PoseW * S, PoseH * S, new Rect(cell * (float)PoseW / pose.width, 0f, (float)PoseW / pose.width, 1f), 1f);
+                float cu = cell * (float)PoseW / pose.width, cw = (float)PoseW / pose.width;
+                bool look = cell == 1 && ((ur > 7.0f && ur < 8.2f) || (ur > 8.9f && ur < 9.6f));                  // glances back over his shoulder while he wonders where everyone is
+                Tex(pose, x0, y0, PoseW * S, PoseH * S, look ? new Rect(cu + cw, 0f, -cw, 1f) : new Rect(cu, 0f, cw, 1f), 1f);
                 if (cell == 0)
                 {
                     float hx = x0 + 15f * S, hy = y0 + 35f * S;                                      // his head, on the left
@@ -1434,11 +1513,21 @@ namespace DuskDrift
             }
 
             zm = 1f;
-            if (bakeDoneU >= 0f) Rc(0, 0, VW, VH, new Color(0f, 0f, 0f, 1f - Smooth((u - bakeDoneU) / 0.6f)));         // fade in from black
-            float bars = 12f * Smooth((u - bakeDoneU) / 1.2f) * (1f - Smooth((u - (Pro - 0.9f)) / 0.9f));        // the letterbox slides away into the story
+            if (bakeDoneU >= 0f) Rc(0, 0, VW, VH, new Color(0f, 0f, 0f, 1f - Smooth((ur - bakeDoneU) / 0.6f)));         // fade in from black
+            float bars = 12f * Smooth((ur - bakeDoneU) / 1.2f) * (1f - Smooth((ur - (Pro - 0.9f)) / 0.9f));        // the letterbox slides away into the story
             Rc(0, 0, VW, bars, Color.black); Rc(0, VH - bars - 8f, VW, bars + 8f, Color.black);
-            if (u > 0.6f && u < 3.0f)
-                Txt(Typed("Dawn in the Dusk Desert.", u - 0.6f, 24f), 14f, VH - 8f - bars + 1f, VW - 28f, 12f, capStyle, new Color(1f, 0.96f, 0.86f, Mathf.Clamp01((3.0f - u) / 0.4f)));
+            if (ur > 0.6f && ur < 3.0f)
+                Txt(Typed("Dawn in the Dusk Desert.", ur - 0.6f, 24f), 14f, VH - 8f - bars + 1f, VW - 28f, 12f, capStyle, new Color(1f, 0.96f, 0.86f, Mathf.Clamp01((3.0f - ur) / 0.4f)));
+
+            // his first words, in a comic bubble over his head (the camera is pushed in, so the anchor goes through the same zoom)
+            {
+                float headY = u < 3.9f ? gy - 34f : (u < 4.9f ? gy - 46f : gy - 53f);
+                bool glance = u >= 2.9f && u < 5.55f && !(u > 3.9f && u < 4.9f) && ((ur > 7.0f && ur < 8.2f) || (ur > 8.9f && ur < 9.6f));
+                float headX = u < 5.55f ? (glance ? sx - 1f : sx + 11f) : sx;
+                float ax = (headX - zfx) * z + zfx, ay = (headY - zfy) * z + zfy;
+                for (int i = 0; i < wakeLines.Length; i++)
+                    Say(i, wakeLines[i].s, ur - wakeLines[i].t, wakeLines[i].life, ax, ay, wakeLines[i].emote);
+            }
         }
 
         /// <summary>A striped top: rows of red, orange and yellow.</summary>
@@ -1555,6 +1644,7 @@ namespace DuskDrift
             }
             float carWx = CarX;
             if (t > 30.8f) p.driver = true;
+            if (t > 28.7f && t < 31.0f) p.shake = 0.7f;                      // the engine fires up and rattles
             if (t > 31.0f && t < 32.2f) p.shake = 2f;
             if (t >= 32f) { carWx = CarX + CarDx(t); cam = 260f + 0.6f * CarDx(t); p.shake = 0.8f; p.spin = CarDx(t) * 0.5f; }
 
@@ -1675,25 +1765,15 @@ namespace DuskDrift
                 Txt("FIXING UP: " + st, 6f, 14f, 160f, 12f, tagStyle, new Color(0.7f, 0.95f, 1f));
             }
 
-            if (hold)
+            // his words
             {
-                int hi = -1;
-                for (int i = 0; i < holdCapT.Length; i++) if (holdU >= holdCapT[i]) hi = i;
-                if (hi >= 0)
+                float hx = manVisible ? manX - cam : (carWx - cam), hyy = manVisible ? GroundYf(manX) + manYOff - (pose == Cheer ? 58f : 54f) : GroundYf(carWx) - 30f;
+                if (hold)
                 {
-                    float hEnd = hi + 1 < holdCapT.Length ? holdCapT[hi + 1] : Hold;
-                    Txt(Typed(holdCap[hi], holdU - holdCapT[hi], 30f), 14f, VH - 8f - bars + 1f, VW - 28f, 12f, capStyle, new Color(1f, 0.96f, 0.86f, Mathf.Clamp01((hEnd - holdU) / 0.4f)));
+                    for (int i = 0; i < holdLines.Length; i++) Say(20 + i, holdLines[i].s, holdU - holdLines[i].t, holdLines[i].life, hx, hyy, holdLines[i].emote);
                 }
-            }
-            int ci = -1;
-            for (int i = 0; i < capT.Length; i++) if (t >= capT[i]) ci = i;
-            if (!hold && ci >= 0 && t < 35.6f)
-            {
-                float age = t - capT[ci];
-                float end = ci + 1 < capT.Length ? capT[ci + 1] : 35.4f;
-                float al = Mathf.Clamp01((end - t) / 0.4f);
-                string s = Typed(capS[ci], age, 30f);
-                Txt(s, 14f, VH - 8f - bars + 1f, VW - 28f, 12f, capStyle, new Color(1f, 0.96f, 0.86f, al));
+                else
+                    for (int i = 0; i < storyLines.Length; i++) Say(10 + i, storyLines[i].s, t - storyLines[i].t, storyLines[i].life, hx, hyy, storyLines[i].emote);
             }
 
             // fade to the closing title
