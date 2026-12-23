@@ -20,7 +20,8 @@ namespace DuskDrift
         const float Hold = 9.5f;         // fireworks scene, inserted once the car is finished
         const float HoldAt = 29.9f;      // story time the story freezes at while the fireworks play
         const float IntroLength = 42f + Pro + Hold;
-        const float CarX = 420f;       // world x of the scrap car
+        const float CarX = 490f;       // world x of the scrap car
+        const float DigX = CarX - 90f;  // where he stands to dig, and to work on the car
 
         Mode mode = Mode.None;
         float t, prevT, openedAt;
@@ -291,16 +292,18 @@ namespace DuskDrift
         void Desert(float cam, float tod)
         {
             const float horizon = 112f;
-            // sky in chunky bands, smoothly blended (more bands = no visible steps)
+            // sky, sun and halo are painted into a small point-filtered texture with ordered dithering: crisp pixels, no soft blends
             Color top = Pal(skyTop, tod), hor = Pal(skyHor, tod);
-            const int bands = 56;
-            for (int i = 0; i < bands; i++)
-            {
-                float f = i / (float)(bands - 1);
-                Rc(0, horizon * i / bands, VW, horizon / bands + 1.2f, Color.Lerp(top, hor, f * f * (3f - 2f * f)));
-            }
+            float arc = Mathf.Clamp(tod / 2.05f, -0.08f, 1f);
+            float sx = 40f + tod * 110f, sy = 108f - 78f * Mathf.Sin(Mathf.PI * arc);
+            float low = 1f - Mathf.Clamp01((108f - sy) / 50f);                    // 1 on the horizon, 0 high up
+            Color sun = Color.Lerp(K(0xfff4c0), K(0xff6a3a), Mathf.Clamp01(tod / 2f * 0.6f + low * 0.55f));
+            BuildSky(top, hor, sx, sy, 12f + low * 3f, sun, Color.Lerp(sun, Color.white, 0.4f), Mathf.Clamp01((low - 0.2f) / 0.5f), horizon);
+            Tex(skyTex, 0f, 0f, VW, horizon, new Rect(0f, 0f, 1f, 1f), 1f);
+
             // the far dunes dip below the horizon line: keep sky colour behind them so no black shows through
             Rc(0, horizon, VW, 12f, hor);
+
             // stars when it gets dark
             float night = Mathf.Clamp01((tod - 1.3f) / 0.5f);
             if (night > 0f)
@@ -310,28 +313,6 @@ namespace DuskDrift
                     Rc(Mathf.Round(Hs(i * 3.1f) * VW), Mathf.Round(Hs(i * 7.7f + 1f) * 70f), 1, 1, new Color(1f, 1f, 1f, night * (0.3f + 0.6f * tw)));
                 }
 
-            // the sun: rises on a smooth arc, reddens and swells near the horizon, soft halo, synth-style stripes when low
-            float arc = Mathf.Clamp(tod / 2.05f, -0.08f, 1f);
-            float sx = 40f + tod * 110f, sy = 108f - 78f * Mathf.Sin(Mathf.PI * arc);
-            float low = 1f - Mathf.Clamp01((108f - sy) / 50f);                    // 1 on the horizon, 0 high up
-            Color sun = Color.Lerp(K(0xfff4c0), K(0xff6a3a), Mathf.Clamp01(tod / 2f * 0.6f + low * 0.55f));
-            float sr = 12f + low * 3f;
-            for (int i = 6; i >= 1; i--)
-                Disc(sx, sy, sr + i * 4.5f, A(Color.Lerp(sun, hor, 0.35f), 0.028f + 0.012f * (7 - i) * (0.6f + low * 0.5f)));
-            Disc(sx, sy, sr, sun);
-            Disc(sx - 1f, sy - 1f, sr * 0.62f, Color.Lerp(sun, Color.white, 0.4f));
-            if (low > 0.2f)
-            {
-                float stripes = Mathf.Clamp01((low - 0.2f) / 0.5f);
-                for (int i = 0; i < 6; i++)
-                {
-                    float yy = Mathf.Round(sy + 2f + i * 2.4f), hh = Mathf.Round(0.7f + i * 0.45f * stripes);
-                    if (yy > 111f || yy > sy + sr) break;
-                    float dy = yy - sy, hw = Mathf.Sqrt(Mathf.Max(0f, sr * sr - dy * dy));
-                    float f = yy / 112f;
-                    Rc(Mathf.Round(sx - hw), yy, Mathf.Round(hw * 2f), hh * stripes, Color.Lerp(top, hor, f * f * (3f - 2f * f)));
-                }
-            }
             // slow drifting clouds, lit from below as the day goes
             Color cloud = Color.Lerp(Color.white, K(0xff9fb0), Mathf.Clamp01(tod / 1.6f));
             cloud = Mul(cloud, Mathf.Lerp(1f, 0.55f, Mathf.Clamp01((tod - 1.4f) / 0.6f)));
@@ -374,7 +355,7 @@ namespace DuskDrift
             for (int k = k0; k < k0 + 6; k++)
             {
                 float wx = k * 90f + Hs(k * 2.3f) * 60f;
-                if (Mathf.Abs(wx - CarX) < 70f && (k % 2 == 0)) continue;    // keep the car's patch clear
+                if (Mathf.Abs(wx - CarX) < 100f && (k % 2 == 0)) continue;    // keep the car's patch clear
                 float x = Mathf.Round(wx - cam), gy = GroundY(wx);
                 if (x < -12 || x > VW + 12) continue;
                 if (Hs(k * 9.1f) > 0.45f)
@@ -394,14 +375,61 @@ namespace DuskDrift
             }
         }
 
+        static readonly int[] Bayer4 = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+        Texture2D skyTex; Color32[] skyBuf;
+
+        void BuildSky(Color top, Color hor, float sx, float sy, float sr, Color sun, Color core, float stripes, float horizon)
+        {
+            const int SW = 320, SH = 112, Levels = 20;
+            if (skyTex == null)
+            {
+                skyTex = new Texture2D(SW, SH, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+                skyBuf = new Color32[SW * SH];
+            }
+            Color halo = Color.Lerp(sun, hor, 0.45f);
+            for (int y = 0; y < SH; y++)
+            {
+                float f = y / (float)(SH - 1); f = f * f * (3f - 2f * f);
+                float q = f * Levels; int b = Mathf.Min(Levels - 1, (int)q); float fr = q - b;
+                Color c0 = Color.Lerp(top, hor, b / (float)Levels), c1 = Color.Lerp(top, hor, (b + 1) / (float)Levels);
+                for (int x = 0; x < SW; x++)
+                {
+                    float th = (Bayer4[(y & 3) * 4 + (x & 3)] + 0.5f) / 16f;
+                    Color c = fr > th ? c1 : c0;
+                    float dx = x + 0.5f - sx, dy = y + 0.5f - sy, d = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (d < sr + 14f)
+                    {
+                        if (d < sr)
+                        {
+                            float k = (dy - 2f) / 2.4f;
+                            bool cut = stripes > 0f && dy > 2f && (k - Mathf.Floor(k)) < (0.18f + 0.08f * Mathf.Floor(k)) * stripes;
+                            if (!cut) c = (d < sr * 0.6f && dx + dy < 0f) ? core : sun;
+                        }
+                        else
+                        {
+                            float rad = (d - sr) / 14f;                                     // 0 at the rim, 1 at the edge of the glow
+                            float keep = 0.55f * (1f - rad);                                 // share of pixels that glow, thinning outwards
+                            if (keep > th) c = Color.Lerp(c, halo, 0.6f);
+                        }
+                    }
+                    skyBuf[(SH - 1 - y) * SW + x] = c;
+                }
+            }
+            skyTex.SetPixels32(skyBuf);
+            skyTex.Apply();
+        }
+
         void Dunes(float cam, float par, float baseY, float a1, float f1, float a2, float f2, Color col)
         {
             float off = cam * par;
-            for (int x = 0; x < VW; x += 2)
+            Color lip = Color.Lerp(col, Color.white, 0.14f), shade = Mul(col, 0.94f);
+            for (int x = 0; x < VW; x++)
             {
                 float wx = x + off;
                 float y = Mathf.Round(baseY + a1 * Mathf.Sin(wx * f1) + a2 * Mathf.Sin(wx * f2 + 1.7f));
-                Rc(x, y, 2, VH - y, col);
+                Rc(x, y, 1, VH - y, col);
+                Rc(x, y, 1, 1, lip);
+                Rc(x, y + 6f, 1, 2, shade);       // a soft shadow band under the crest
             }
         }
 
@@ -447,7 +475,8 @@ namespace DuskDrift
         // ---- the hero sprite (recoloured CC0 "Pixel Character Base Animations" by Retraissance, baked to 26x52 cells) ----
         /// <summary>Set to false to go back to the small drawn hero.</summary>
         public static bool UseHeroSprite = true;
-        const int HeroW = 26, HeroH = 52, HeroFoot = 39;     // cell size, and the row of his soles
+        const int HeroW = 64, HeroH = 128, HeroFoot = 96;    // native cell size, and the row of his soles
+        const float HeroScale = 0.75f;                       // world units per sprite pixel
         Texture2D heroTex; bool heroTried;
 
         Texture2D Hero()
@@ -483,18 +512,24 @@ namespace DuskDrift
             if (tex == null) { Man(pose, x, y, flip, shade); return; }
             int f = HeroFrame(pose, spd);
             // the cheer frames are drawn tall (soles 7 rows lower): lift them so his feet land on the sand, plus a little hop
-            float off = f >= 12 ? 7f + Mathf.Round(Mathf.Abs(Mathf.Sin(t * 8f)) * 3f) : 0f;
-            Spr(tex, f, x - HeroW / 2f, y - HeroFoot - off, flip, shade);
+            float off = f >= 12 ? 13f + Mathf.Round(Mathf.Abs(Mathf.Sin(t * 8f)) * 4f) : 0f;
+            Spr(tex, f, x - HeroW * HeroScale / 2f, y - HeroFoot * HeroScale - off, flip, shade);
         }
 
         void Spr(Texture2D tex, int frame, float x, float y, bool flip, float shade)
         {
-            float w = HeroW, h = HeroH;
-            if (zm != 1f) { x = (x - zfx) * zm + zfx; y = (y - zfy) * zm + zfy; w *= zm; h *= zm; }
-            var r = new Rect(Mathf.Round(ox + x * sc), Mathf.Round(oy + y * sc), Mathf.Round(w * sc), Mathf.Round(h * sc));
             float u0 = frame * (float)HeroW / tex.width, uw = (float)HeroW / tex.width;
+            Tex(tex, x, y, HeroW * HeroScale, HeroH * HeroScale, flip ? new Rect(u0 + uw, 0f, -uw, 1f) : new Rect(u0, 0f, uw, 1f), shade);
+        }
+
+        /// <summary>Draws part of a texture (uv rect, v counted from the bottom) at a world rectangle, honouring the camera zoom.</summary>
+        void Tex(Texture2D tex, float x, float y, float w, float h, Rect uv, float shade)
+        {
+            if (zm != 1f) { x = (x - zfx) * zm + zfx; y = (y - zfy) * zm + zfy; w *= zm; h *= zm; }
+            float x0 = Mathf.Round(ox + x * sc), y0 = Mathf.Round(oy + y * sc);
+            var r = new Rect(x0, y0, Mathf.Round(ox + (x + w) * sc) - x0, Mathf.Round(oy + (y + h) * sc) - y0);
             GUI.color = new Color(shade, shade, shade, 1f);
-            GUI.DrawTextureWithTexCoords(r, tex, flip ? new Rect(u0 + uw, 0f, -uw, 1f) : new Rect(u0, 0f, uw, 1f));
+            GUI.DrawTextureWithTexCoords(r, tex, uv);
         }
 
         static Color ManColor(char ch)
@@ -592,6 +627,8 @@ namespace DuskDrift
             float wheelsDone = Mathf.Min(p.wheelF, p.wheelR);
             carBy = carGy - 4f + 4f * (1f - wheelsDone) + p.dip;
             paintX = p.paint;
+            var sprite = CarTexture();
+            if (sprite != null) { CarSprite(sprite, tod, p); return; }
             Color paint = K(0xe8362a), paintDk = K(0xb02218), rust = K(0x8a4b2a), rustDk = K(0x5e2f1c), glass = K(0x1d1624);
 
             // shadow
@@ -654,6 +691,94 @@ namespace DuskDrift
                     Rc(carX + x, carGy - h, 2, 1, Color.Lerp(near, Color.white, 0.18f));
                 }
             }
+        }
+
+        // ---- the baked racecar sprite (same 3D model as the garage racecar, rendered from the side) ----
+        /// <summary>Set to false to go back to the old block-drawn car.</summary>
+        public static bool UseCarSprite = true;
+        const int CarCW = 243, CarCH = 92;            // one body cell in car.png: [finished | rusted], wheels below
+        const float CarS = 0.5f;                      // world units per sprite pixel
+        const float CarGroundRow = 83f;               // the row of the tyres' soles in a cell
+        const float WheelFrontX = 173f, WheelRearX = 71f, WheelY = 68f;
+        Texture2D carTex; bool carTried;
+
+        Texture2D CarTexture()
+        {
+            if (!UseCarSprite) return null;
+            if (carTried) return carTex;
+            carTried = true;
+            var ta = Resources.Load<TextAsset>("Intro/car");
+            if (ta == null) return null;
+            var t2 = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!t2.LoadImage(ta.bytes)) return null;
+            t2.filterMode = FilterMode.Point; t2.wrapMode = TextureWrapMode.Clamp;
+            carTex = t2;
+            return carTex;
+        }
+
+        Rect CarUv(Texture2D t, float px, float py, float pw, float ph) =>
+            new Rect(px / t.width, 1f - (py + ph) / t.height, pw / t.width, ph / t.height);
+
+        void CarSprite(Texture2D tex, float tod, CarPose p)
+        {
+            float wheelsDone = Mathf.Min(p.wheelF, p.wheelR);
+            float low = 5.5f * (1f - wheelsDone) + p.dip;
+            float x0 = Mathf.Round(carX - CarCW * CarS / 2f), y0 = Mathf.Round(carGy - CarGroundRow * CarS + low);
+            float W = CarCW * CarS, H = CarCH * CarS;
+            Rc(carX - 66, carGy - 1, 132, 2, new Color(0f, 0f, 0f, 0.28f));         // shadow
+
+            // rusted body, then the new paint wiped over it from the back to the front
+            Tex(tex, x0, y0, W, H, CarUv(tex, CarCW, 0, CarCW, CarCH), 1f);
+            float f = Mathf.Clamp01((paintX + 31f) / 62f);
+            if (f > 0.001f) Tex(tex, x0, y0, Mathf.Round(W * f), H, CarUv(tex, 0, 0, CarCW * f, CarCH), 1f);
+
+            // engine bay with the hood propped open
+            if (p.hood > 0.05f)
+            {
+                Rc(carX + 22, carGy - 26, 22, 4, K(0x6b6f7a)); Rc(carX + 26, carGy - 29, 8, 3, K(0xd9602e)); Rc(carX + 38, carGy - 28, 4, 2, K(0x9aa0aa));
+                Rc(carX + 20, carGy - 23 - 12 * p.hood, 28, 2, paintX > 24f ? K(0xe8362a) : K(0x8a4b2a));
+                Rc(carX + 20, carGy - 23 - 12 * p.hood, 1, 12 * p.hood, K(0x5e2f1c));
+            }
+            // a driver in the window
+            if (p.driver) { Rc(carX + 4, carGy - 26, 5, 5, K(0xffb594)); Rc(carX + 3, carGy - 28, 7, 3, K(0xf2e44c)); }
+
+            // wheels drop in one at a time
+            DrawWheel(tex, x0 + WheelRearX * CarS, carGy - 7.5f, p.wheelR, p.spin, 1);
+            DrawWheel(tex, x0 + WheelFrontX * CarS, carGy - 7.5f, p.wheelF, p.spin, 0);
+
+            // lights at the nose and the tail
+            if (p.lights > 0.01f)
+            {
+                float fl = p.lights * (0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 30f));
+                float nx = carX + 60f, ny = carGy - 14f;
+                Rc(nx - 2, ny - 1, 3, 3, Color.Lerp(K(0xfff2a8), Color.white, 0.5f));
+                Rc(carX - 61, ny, 2, 2, K(0xff2a3a));
+                Rc(nx + 1, ny - 3, 30 * fl, 7, new Color(1f, 0.95f, 0.6f, 0.10f));
+                Rc(nx + 1, ny - 2, 48 * fl, 5, new Color(1f, 0.95f, 0.6f, 0.12f));
+                Rc(nx + 1, ny - 1, 20 * fl, 2, new Color(1f, 1f, 0.9f, 0.25f));
+            }
+
+            // sand heaped over the buried part
+            if (p.buried > 0.01f)
+            {
+                Color near = Pal(duneNear, tod);
+                for (int x = -68; x < 68; x += 2)
+                {
+                    float fx = 1f - (x * x) / (68f * 68f);
+                    float h = Mathf.Round(p.buried * 38f * fx);
+                    if (h < 1f) continue;
+                    Rc(carX + x, carGy - h, 2, h + 2f, near);
+                    Rc(carX + x, carGy - h, 2, 1, Color.Lerp(near, Color.white, 0.18f));
+                }
+            }
+        }
+
+        void DrawWheel(Texture2D tex, float cx, float cy, float u, float spin, int id)
+        {
+            if (u <= 0.001f) return;
+            float drop = -Mathf.Pow(1f - Mathf.Clamp01(u), 2f) * 40f;
+            int cell = (Mathf.FloorToInt(spin * 1.5f + id) & 1) * 32;
+            Tex(tex, Mathf.Round(cx - 8f), Mathf.Round(cy - 8f + drop), 16f, 16f, CarUv(tex, cell, CarCH, 32, 32), 1f);
         }
 
         void PR(float x, float y, float w, float h, Color rust, Color paint)
@@ -739,7 +864,7 @@ namespace DuskDrift
             else if (st >= HoldAt)
             {
                 hold = true; holdU = st - HoldAt; st = HoldAt;
-                float pan = 74f * Smooth(holdU / 2.4f) * (1f - Smooth((holdU - (Hold - 1.8f)) / 1.6f));
+                float pan = 105f * Smooth(holdU / 2.4f) * (1f - Smooth((holdU - (Hold - 1.8f)) / 1.6f));
                 camPan = pan;
             }
             t = st;
@@ -904,16 +1029,16 @@ namespace DuskDrift
             else if (t < 16.6f)
             {
                 float u = Smooth((t - 11.6f) / 5f);
-                manX = Mathf.Lerp(98f, 380f, u); pose = WalkCycle(t * 2.4f);
+                manX = Mathf.Lerp(98f, DigX, u); pose = WalkCycle(t * 2.4f);
                 cam = manX - 90f;
             }
             else if (t < 19f)
             {
-                manX = 380f; pose = Work; cam = Mathf.Lerp(290f, 260f, Smooth((t - 16.6f) / 1.6f));
+                manX = DigX; pose = Work; cam = Mathf.Lerp(DigX - 90f, 260f, Smooth((t - 16.6f) / 1.6f));
             }
             else
             {
-                cam = 260f; manX = 375f; pose = Work;
+                cam = 260f; manX = DigX - 5f; pose = Work;
             }
 
             // car state through the story
@@ -941,14 +1066,14 @@ namespace DuskDrift
             float manYOff = 0f;
             if (t >= 19f && t < 30.8f)
             {
-                float[] ax = { 375f, 375f, 468f, 468f, CarX - 40f, CarX + 40f, 405f, 405f };
+                float[] ax = { DigX - 5f, DigX - 5f, CarX + 68f, CarX + 68f, CarX - 66f, CarX + 66f, DigX, DigX };
                 float[] at = { 19f, 21.6f, 22.4f, 24.0f, 24.4f, 28.0f, 28.8f, 30.4f };
                 manX = ax[0];
                 for (int i = 1; i < at.Length; i++) if (t >= at[i - 1] && t < at[i]) manX = Mathf.Lerp(ax[i - 1], ax[i], Smooth((t - at[i - 1]) / (at[i] - at[i - 1]) * 1.6f));
-                if (t >= at[at.Length - 1]) manX = 405f;
+                if (t >= at[at.Length - 1]) manX = Mathf.Lerp(DigX, CarX - 8f, Smooth((t - 30.0f) / 0.6f));
                 bool moving = (t >= 21.6f && t < 22.4f) || (t >= 24.0f && t < 24.4f) || (t >= 28.0f && t < 28.8f) || (t >= 30f);
                 if (moving) pose = WalkCycle(t * 2.4f); else pose = Work;
-                if (t >= 24.4f && t < 28f) { manX = CarX + p.paint; manYOff = 7f; }
+                if (t >= 24.4f && t < 28f) { manX = CarX + p.paint * 1.65f; manYOff = 7f; }
                 if (t >= 28.8f) pose = Stand;
                 // walks in front of the car for the paint stage, then to the door
                 if (t >= 28f && t < 28.8f) manYOff = Mathf.Lerp(7f, 0f, Smooth((t - 28f) / 0.8f));
@@ -981,28 +1106,28 @@ namespace DuskDrift
             Car(carWx, cam, tod, p);
 
             // dig dust / welding sparks / smoke / paint spray
-            if (t >= 16.8f && t < 19f) { float gy = GroundY(380f); Burst(380f - cam + 6f, gy - 3f, 16.8f + Mathf.Floor((t - 16.8f) / 0.35f) * 0.35f, 0.35f, 7, Pal(duneNear, tod), 14f, 1f, 1f, 1f, 3f); }
-            if (t > 20.35f && t < 20.6f) Burst(carX0(375f, cam), GroundY(CarX) - 1f, 20.35f, 0.5f, 8, Pal(duneFar, tod), 18f, 0.5f, 1f, 2f, 11f);
-            if (t > 21.3f && t < 21.5f) Burst(carX0(CarX + 19f, cam), GroundY(CarX) - 1f, 21.3f, 0.5f, 8, Pal(duneFar, tod), 18f, 0.5f, 1f, 2f, 17f);
+            if (t >= 16.8f && t < 19f) { float gy = GroundY(DigX); Burst(DigX - cam + 6f, gy - 3f, 16.8f + Mathf.Floor((t - 16.8f) / 0.35f) * 0.35f, 0.35f, 7, Pal(duneNear, tod), 14f, 1f, 1f, 1f, 3f); }
+            if (t > 20.35f && t < 20.6f) Burst(carX0(CarX - 25f, cam), GroundY(CarX) - 1f, 20.35f, 0.5f, 8, Pal(duneFar, tod), 18f, 0.5f, 1f, 2f, 11f);
+            if (t > 21.3f && t < 21.5f) Burst(carX0(CarX + 26f, cam), GroundY(CarX) - 1f, 21.3f, 0.5f, 8, Pal(duneFar, tod), 18f, 0.5f, 1f, 2f, 17f);
             if (t > 22.0f && t < 24.2f)
             {
-                float by = GroundY(CarX) - 17f;
-                if ((int)(t * 10f) % 3 != 0) Burst(CarX + 24f - cam, by, Mathf.Floor(t * 6f) / 6f, 0.28f, 8, K(0xffe27a), 28f, 1f, 1f, 1f, 5f);
-                Puffs(CarX + 24f - cam, by - 2f, 22.6f, 1.6f, 6, K(0x2a2530), 7f, 2f, 3f);
+                float by = GroundY(CarX) - 28f;
+                if ((int)(t * 10f) % 3 != 0) Burst(CarX + 32f - cam, by, Mathf.Floor(t * 6f) / 6f, 0.28f, 8, K(0xffe27a), 28f, 1f, 1f, 1f, 5f);
+                Puffs(CarX + 32f - cam, by - 2f, 22.6f, 1.6f, 6, K(0x2a2530), 7f, 2f, 3f);
             }
             if (t >= 24.4f && t < 28.2f)
             {
-                float lx = CarX + p.paint - cam, by = GroundY(CarX) - 4f;
+                float lx = CarX + p.paint * 1.65f - cam, by = GroundY(CarX) - 8f;
                 for (int i = 0; i < 5; i++) Rc(lx + 1f + Hs(i + Mathf.Floor(t * 20f)) * 6f, by - 4f - Hs(i * 3f + Mathf.Floor(t * 20f)) * 18f, 1, 1, new Color(1f, 0.5f, 0.2f, 0.9f));
             }
             if (t > 28.2f && t < 29.2f)
             {
                 // a polish sparkle at the roof
                 float s = 1f - Mathf.Abs((t - 28.7f) / 0.5f);
-                if (s > 0f) { float sx = CarX - 4f - cam, sy = GroundY(CarX) - 26f; Rc(sx - 3, sy, 7, 1, new Color(1f, 1f, 1f, s)); Rc(sx, sy - 3, 1, 7, new Color(1f, 1f, 1f, s)); }
+                if (s > 0f) { float sx = CarX - 4f - cam, sy = GroundY(CarX) - 42f; Rc(sx - 3, sy, 7, 1, new Color(1f, 1f, 1f, s)); Rc(sx, sy - 3, 1, 7, new Color(1f, 1f, 1f, s)); }
             }
             // the engine starts
-            if (t > 31.0f && t < 32.4f) Puffs(CarX - 34f - cam, GroundY(CarX) - 6f, 31.0f, 1.4f, 7, K(0xcccccc), 6f, -3f, 8f);
+            if (t > 31.0f && t < 32.4f) Puffs(CarX - 62f - cam, GroundY(CarX) - 6f, 31.0f, 1.4f, 7, K(0xcccccc), 6f, -3f, 8f);
             // dust trail while driving away
             if (t >= 32f)
                 for (int i = 0; i < 16; i++)
@@ -1010,7 +1135,7 @@ namespace DuskDrift
                     float age = i * 0.07f;
                     float tt = t - age;
                     if (tt < 32f) break;
-                    float wx = CarX + CarDx(tt) - 34f;
+                    float wx = CarX + CarDx(tt) - 62f;
                     float f = age / 1.1f;
                     float sz = 3f + f * 8f;
                     Rc(Mathf.Round(wx - cam - sz / 2f), Mathf.Round(GroundY(wx) - 3f - f * 10f - sz / 2f), Mathf.Round(sz), Mathf.Round(sz), A(Pal(duneFar, tod), 0.55f * (1f - f)));
