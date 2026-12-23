@@ -16,7 +16,10 @@ namespace DuskDrift
 
         public const string IntroSeenKey = "DuskDrift.IntroSeen";
         const int VW = 320, VH = 180;
-        const float IntroLength = 42f;
+        const float Pro = 6.6f;          // wake-up prologue before the old story starts
+        const float Hold = 9.5f;         // fireworks scene, inserted once the car is finished
+        const float HoldAt = 29.9f;      // story time the story freezes at while the fireworks play
+        const float IntroLength = 42f + Pro + Hold;
         const float CarX = 420f;       // world x of the scrap car
 
         Mode mode = Mode.None;
@@ -130,13 +133,29 @@ namespace DuskDrift
             });
         }
 
-        static readonly float[] sfxAt = { 20.2f, 21.2f, 22.2f, 28.4f, 31.0f, 8.4f };
-        static readonly Sfx[] sfxId = { Sfx.Thud, Sfx.Thud, Sfx.Click, Sfx.Coin, Sfx.Turbo, Sfx.Item };
+        // story-time cues (shifted to real time by StoryToReal); fireworks pops are cued from the Fireworks table
+        static readonly float[] sfxAt = { 20.2f, 21.2f, 22.2f, 28.4f, 8.4f };
+        static readonly Sfx[] sfxId = { Sfx.Thud, Sfx.Thud, Sfx.Click, Sfx.Coin, Sfx.Item };
         void IntroSounds()
         {
             for (int i = 0; i < sfxAt.Length; i++)
-                if (prevT < sfxAt[i] && t >= sfxAt[i]) GameAudio.Play(sfxId[i]);
+            {
+                float at = StoryToReal(sfxAt[i]);
+                if (prevT < at && t >= at) GameAudio.Play(sfxId[i]);
+            }
+            float turbo = Pro + 31.0f + Hold;
+            if (prevT < turbo && t >= turbo) GameAudio.Play(Sfx.Turbo);
+            float thud = 3.0f;
+            if (prevT < thud && t >= thud) GameAudio.Play(Sfx.Click);
+            for (int i = 0; i < fwT.Length; i++)
+            {
+                float at = Pro + HoldAt + fwT[i] + 0.75f;
+                if (prevT < at && t >= at) GameAudio.Play(i % 2 == 0 ? Sfx.Coin : Sfx.Item);
+            }
         }
+
+        /// <summary>Story time (the old 0..42 s timeline) to real intro time.</summary>
+        static float StoryToReal(float st) => Pro + st + (st > HoldAt ? Hold : 0f);
 
         // ---------------- drawing basics ----------------
 
@@ -150,9 +169,13 @@ namespace DuskDrift
         static Color Mul(Color c, float k) => new Color(c.r * k, c.g * k, c.b * k, c.a);
         static Color A(Color c, float a) => new Color(c.r, c.g, c.b, a);
 
+        // camera zoom about a screen point (zfx, zfy): everything drawn through Rc is scaled, text and overlays reset it to 1
+        float zm = 1f, zfx, zfy;
+
         void Rc(float x, float y, float w, float h, Color c)
         {
             if (c.a <= 0.003f || w <= 0f || h <= 0f) return;
+            if (zm != 1f) { x = (x - zfx) * zm + zfx; y = (y - zfy) * zm + zfy; w *= zm; h *= zm; }
             float x0 = Mathf.Round(ox + x * sc), y0 = Mathf.Round(oy + y * sc);
             float x1 = Mathf.Round(ox + (x + w) * sc), y1 = Mathf.Round(oy + (y + h) * sc);
             if (x1 <= x0) x1 = x0 + 1f;
@@ -268,13 +291,13 @@ namespace DuskDrift
         void Desert(float cam, float tod)
         {
             const float horizon = 112f;
-            // sky in chunky bands
+            // sky in chunky bands, smoothly blended (more bands = no visible steps)
             Color top = Pal(skyTop, tod), hor = Pal(skyHor, tod);
-            const int bands = 28;
+            const int bands = 56;
             for (int i = 0; i < bands; i++)
             {
                 float f = i / (float)(bands - 1);
-                Rc(0, horizon * i / bands, VW, horizon / bands + 1.5f, Color.Lerp(top, hor, f * f));
+                Rc(0, horizon * i / bands, VW, horizon / bands + 1.2f, Color.Lerp(top, hor, f * f * (3f - 2f * f)));
             }
             // stars when it gets dark
             float night = Mathf.Clamp01((tod - 1.3f) / 0.5f);
@@ -284,12 +307,45 @@ namespace DuskDrift
                     float tw = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (1.5f + Hs(i) * 2f) + i);
                     Rc(Mathf.Round(Hs(i * 3.1f) * VW), Mathf.Round(Hs(i * 7.7f + 1f) * 70f), 1, 1, new Color(1f, 1f, 1f, night * (0.3f + 0.6f * tw)));
                 }
-            // the sun
-            float sx = 40f + tod * 110f, sy = 108f - 78f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(tod / 2.05f));
-            Color sun = Color.Lerp(K(0xfff4c0), K(0xff7a3a), tod / 2f);
-            Disc(sx, sy, 22f, A(sun, 0.10f));
-            Disc(sx, sy, 17f, A(sun, 0.16f));
-            Disc(sx, sy, 12f, sun);
+
+            // the sun: rises on a smooth arc, reddens and swells near the horizon, soft halo, synth-style stripes when low
+            float arc = Mathf.Clamp(tod / 2.05f, -0.08f, 1f);
+            float sx = 40f + tod * 110f, sy = 108f - 78f * Mathf.Sin(Mathf.PI * arc);
+            float low = 1f - Mathf.Clamp01((108f - sy) / 50f);                    // 1 on the horizon, 0 high up
+            Color sun = Color.Lerp(K(0xfff4c0), K(0xff6a3a), Mathf.Clamp01(tod / 2f * 0.6f + low * 0.55f));
+            float sr = 12f + low * 3f;
+            for (int i = 6; i >= 1; i--)
+                Disc(sx, sy, sr + i * 4.5f, A(Color.Lerp(sun, hor, 0.35f), 0.028f + 0.012f * (7 - i) * (0.6f + low * 0.5f)));
+            Disc(sx, sy, sr, sun);
+            Disc(sx - 1f, sy - 1f, sr * 0.62f, Color.Lerp(sun, Color.white, 0.4f));
+            if (low > 0.2f)
+            {
+                float stripes = Mathf.Clamp01((low - 0.2f) / 0.5f);
+                for (int i = 0; i < 6; i++)
+                {
+                    float yy = Mathf.Round(sy + 2f + i * 2.4f), hh = Mathf.Round(0.7f + i * 0.45f * stripes);
+                    if (yy > 111f || yy > sy + sr) break;
+                    float dy = yy - sy, hw = Mathf.Sqrt(Mathf.Max(0f, sr * sr - dy * dy));
+                    float f = yy / 112f;
+                    Rc(Mathf.Round(sx - hw), yy, Mathf.Round(hw * 2f), hh * stripes, Color.Lerp(top, hor, f * f * (3f - 2f * f)));
+                }
+            }
+            // slow drifting clouds, lit from below as the day goes
+            Color cloud = Color.Lerp(Color.white, K(0xff9fb0), Mathf.Clamp01(tod / 1.6f));
+            cloud = Mul(cloud, Mathf.Lerp(1f, 0.55f, Mathf.Clamp01((tod - 1.4f) / 0.6f)));
+            for (int i = 0; i < 5; i++)
+            {
+                float cw = 26f + Hs(i * 2.9f) * 22f;
+                float cx = ((Hs(i * 6.1f) * 480f + Time.unscaledTime * (1.5f + i * 0.5f) - cam * 0.04f) % 480f + 480f) % 480f - 80f;
+                float cy = 18f + Hs(i * 4.3f) * 44f;
+                Rc(Mathf.Round(cx), Mathf.Round(cy), Mathf.Round(cw), 2, A(cloud, 0.5f));
+                Rc(Mathf.Round(cx + cw * 0.15f), Mathf.Round(cy - 2f), Mathf.Round(cw * 0.55f), 2, A(cloud, 0.55f));
+                Rc(Mathf.Round(cx + cw * 0.3f), Mathf.Round(cy - 4f), Mathf.Round(cw * 0.25f), 2, A(cloud, 0.6f));
+                Rc(Mathf.Round(cx + cw * 0.1f), Mathf.Round(cy + 2f), Mathf.Round(cw * 0.8f), 1, A(Mul(cloud, 0.8f), 0.4f));
+            }
+            // warm haze sitting on the horizon
+            for (int i = 0; i < 8; i++)
+                Rc(0, horizon - 8f + i, VW, 1, A(hor, 0.05f + 0.025f * i));
 
             Dunes(cam, 0.15f, horizon, 5f, 0.020f, 2f, 0.07f, Pal(duneFar, tod));
             Dunes(cam, 0.45f, 124f, 6f, 0.016f, 3f, 0.05f, Pal(duneMid, tod));
@@ -369,6 +425,22 @@ namespace DuskDrift
         {
             ".hhhhh..", "hhhhhhh.", "..sss...", "..sss...", ".bbbbb..", ".bbbbbss", ".bbbbs..", "..bbb...", "..ppp...", "..ppp...", "..p.p...", "..p.p...", ".kk.kk.."
         };
+
+        static readonly string[] Cheer =
+        {
+            "s.hhhhh.", "s.hhhhhs", "s.sss.s.", "s.sss.s.", ".bbbbb..", ".bbbbb..", "..bbb...", "..bbb...", "..ppp...", "..ppp...", "..p.p...", "..p.p...", ".kk.kk.."
+        };
+
+        /// <summary>Four-frame walk (step, pass, step, pass): much smoother than flipping between two poses.</summary>
+        static string[] WalkCycle(float phase)
+        {
+            switch (Mathf.FloorToInt(phase * 4f) & 3)
+            {
+                case 0: return WalkA;
+                case 2: return WalkB;
+                default: return Stand;
+            }
+        }
 
         static Color ManColor(char ch)
         {
@@ -583,20 +655,178 @@ namespace DuskDrift
             "A race was starting at the edge of the desert. He entered."
         };
 
-        float CarDx(float tt) { float a = tt - 32f; return a <= 0f ? 0f : 35f * a * a; }
+        // ---------------- intro wrapper: wake-up, story, fireworks ----------------
+
+        bool hold; float holdU, camPan, lastManX;
+
+        static readonly float[] holdCapT = { 0.3f, 3.0f, 5.6f, 7.6f };
+        static readonly string[] holdCap =
+        {
+            "Then the sky lit up. Fireworks, out here in the middle of nowhere.",
+            "Far past the dunes, engines roared and searchlights swept the night.",
+            "A whole world of racing he never knew existed.",
+            "The Dusk Tournament starts tonight. He wanted in."
+        };
+
+        // firework launch times (seconds into the hold), screen x, burst height, colour
+        static readonly float[] fwT = { 0.6f, 1.3f, 1.9f, 2.6f, 3.2f, 3.9f, 4.7f, 5.5f, 6.1f, 6.7f, 7.2f, 7.5f, 7.8f };
+        static readonly float[] fwX = { 80f, 210f, 140f, 260f, 50f, 170f, 100f, 235f, 150f, 60f, 200f, 120f, 270f };
+        static readonly float[] fwY = { 40f, 30f, 56f, 38f, 50f, 26f, 34f, 48f, 28f, 44f, 36f, 52f, 30f };
+        static readonly int[] fwC = { 0xff5c8a, 0xffd166, 0x7fd7ff, 0xb48cff, 0xff9a5a, 0x8affb0, 0xff5c8a, 0xffd166, 0x7fd7ff, 0xff9a5a, 0xb48cff, 0xffffff, 0xff5c8a };
 
         void DrawIntro()
         {
+            float real = t;
+            hold = false; holdU = 0f; camPan = 0f; zm = 1f;
+            if (real < Pro) { DrawWake(real); return; }
+            float st = real - Pro;
+            if (st >= HoldAt + Hold) st -= Hold;
+            else if (st >= HoldAt)
+            {
+                hold = true; holdU = st - HoldAt; st = HoldAt;
+                float pan = 74f * Smooth(holdU / 2.4f) * (1f - Smooth((holdU - (Hold - 1.8f)) / 1.6f));
+                camPan = pan;
+            }
+            t = st;
+            DrawStory();
+            t = real;
+            hold = false;
+        }
+
+        /// <summary>The opening: he sleeps in the sand under his hat at sunrise, wakes, the camera pushes in, then he sits up, stretches and stands.</summary>
+        void DrawWake(float u)
+        {
+            const float cam = -90f;
+            float tod = Mathf.Lerp(-0.14f, 0f, u / Pro);
+            float sx = 90f, gy = GroundY(0f);
+
+            // camera: slow push-in as he stirs, hold on his face, ease back out as he stands
+            float z = 1f + 1.9f * Smooth((u - 1.5f) / 1.9f) - 1.9f * Smooth((u - 4.7f) / 1.7f);
+            zm = z; zfx = sx - 4f; zfy = gy - 7f;
+
+            Desert(cam, tod);
+            Gantry(CarX + 150f - cam, tod);
+            Car(CarX, cam, tod, new CarPose { buried = 0.9f });
+
+            Color skin = K(0xe0a878), hair = K(0xc9a15a), shirt = K(0x4f86b0), pants = K(0x3b3350), boot = K(0x241a1a), hat = K(0xd9b45a), dark = K(0x241a1a);
+            // soft shadow under him
+            Rc(sx - 12, gy - 1, 26, 2, new Color(0f, 0f, 0f, 0.22f));
+
+            if (u < 2.9f)
+            {
+                // lying down, head to the left
+                float rise = Smooth((u - 2.3f) / 0.6f);
+                float breath = u < 1.7f ? Mathf.Round(0.5f + 0.5f * Mathf.Sin(u * 3.2f)) : 0f;
+                Rc(sx + 2, gy - 3, 8, 3, pants); Rc(sx + 10, gy - 3, 3, 3, boot);
+                Rc(sx - 6, gy - 4 - Mathf.Round(rise * 2f) - breath, 9, 4 + Mathf.Round(rise * 2f), shirt);
+                float hy = gy - 4 - Mathf.Round(rise * 3f);
+                Rc(sx - 10, hy, 4, 4, skin); Rc(sx - 10, hy - 1, 4, 2, hair);
+                if (u < 1.9f)
+                {
+                    Rc(sx - 12, hy - 1, 7, 2, hat); Rc(sx - 10, hy - 3, 4, 2, hat);       // hat tipped over his face
+                    for (int i = 0; i < 3; i++)
+                    {
+                        float k = (u * 0.45f + i / 3f) % 1f;
+                        float zx = sx - 6f + k * 11f, zy = gy - 11f - k * 15f, a = Mathf.Sin(k * Mathf.PI);
+                        Color zc = new Color(1f, 1f, 1f, a * 0.9f);
+                        int zs = 2 + i;
+                        Rc(zx, zy, zs, 1, zc); Rc(zx + zs - 1f, zy + 1f, 1, zs > 3 ? 2 : 1, zc); Rc(zx, zy + zs - 1f, zs, 1, zc);
+                    }
+                }
+                else
+                {
+                    // the hat slides off, his eyes open and blink
+                    float f = Smooth((u - 1.9f) / 0.55f);
+                    Rc(sx - 12 - 5f * f, hy - 1 + 3f * f, 7, 2, hat); Rc(sx - 10 - 5f * f, hy - 3 + 3f * f, 4, 2, hat);
+                    bool blink = u > 2.15f && u < 2.3f;
+                    if (!blink) Rc(sx - 8, hy + 1, 1, 1, dark); else Rc(sx - 8, hy + 2, 2, 1, dark);
+                }
+            }
+            else
+            {
+                // sitting, then stretching, then up
+                float up = Smooth((u - 5.0f) / 0.55f);
+                if (u < 5.55f)
+                {
+                    float dy = -Mathf.Round(up * 3f);
+                    Rc(sx - 1, gy - 3, 9, 3, pants); Rc(sx + 8, gy - 3, 3, 3, boot);
+                    Rc(sx - 5, gy - 9 + dy, 5, 6, shirt);
+                    Rc(sx - 5, gy - 13 + dy, 4, 4, skin); Rc(sx - 5, gy - 14 + dy, 4, 2, hair); Rc(sx - 6, gy - 13 + dy, 1, 3, hair);
+                    Rc(sx - 2, gy - 12 + dy, 1, 1, dark);
+                    bool stretch = u > 3.9f && u < 4.9f;
+                    if (stretch)
+                    {
+                        float sw = Mathf.Sin((u - 3.9f) * Mathf.PI);
+                        Rc(sx - 5, gy - 18 - Mathf.Round(sw * 3f), 2, 6, skin); Rc(sx - 1, gy - 18 - Mathf.Round(sw * 3f), 2, 6, skin);
+                        Rc(sx - 3, gy - 11 + dy, 2, 1, dark);                              // yawn
+                    }
+                    else Rc(sx - 1, gy - 8, 5, 2, shirt);                                     // arms resting on his knees
+                }
+                else Man(Stand, sx, gy - Mathf.Round(Mathf.Sin(Mathf.Clamp01((u - 5.55f) / 0.35f) * Mathf.PI) * 2f), false, 1f);
+            }
+
+            zm = 1f;
+            float bars = 12f * Smooth(u / 1.2f);
+            Rc(0, 0, VW, bars, Color.black); Rc(0, VH - bars - 8f, VW, bars + 8f, Color.black);
+            if (u > 0.6f && u < 3.0f)
+                Txt(Typed("Dawn in the Dusk Desert.", u - 0.6f, 24f), 14f, VH - 8f - bars + 1f, VW - 28f, 12f, capStyle, new Color(1f, 0.96f, 0.86f, Mathf.Clamp01((3.0f - u) / 0.4f)));
+        }
+
+        /// <summary>Rockets climb from the horizon and burst into glowing, falling sparks.</summary>
+        void Fireworks(float u)
+        {
+            for (int i = 0; i < fwT.Length; i++)
+            {
+                float lt = u - fwT[i];
+                if (lt < 0f) continue;
+                Color c = K(fwC[i]);
+                if (lt < 0.75f)
+                {
+                    float k = lt / 0.75f;
+                    for (int j = 0; j < 7; j++)
+                    {
+                        float kk = Mathf.Max(0f, k - j * 0.025f);
+                        Rc(fwX[i] + Mathf.Sin(kk * 12f + i) * 1.2f, Mathf.Round(Mathf.Lerp(112f, fwY[i], Ease(kk))), 1, 1, new Color(1f, 0.9f, 0.6f, 1f - j / 7f));
+                    }
+                    continue;
+                }
+                float e = lt - 0.75f;
+                if (e > 2.0f) continue;
+                float f = e / 2.0f;
+                if (e < 0.5f) Rc(0, 0, VW, 112, A(c, 0.07f * (1f - e / 0.5f)));          // the sky flashes
+                if (e < 0.14f) Disc(fwX[i], fwY[i], 7f * (1f - e / 0.14f) + 2f, new Color(1f, 1f, 0.9f, 1f - e / 0.14f));
+                int n = i == fwT.Length - 1 ? 44 : 30;
+                for (int j = 0; j < n; j++)
+                {
+                    float ang = j * (2f * Mathf.PI / n) + Hs(i) * 2f;
+                    float ring = (j % 2 == 0) ? 1f : 0.62f;
+                    float sp = 36f * ring * (0.9f + 0.2f * Hs(j * 1.7f + i));
+                    float dist = sp * (1f - Mathf.Exp(-2.4f * e));
+                    float px = fwX[i] + Mathf.Cos(ang) * dist, py = fwY[i] + Mathf.Sin(ang) * dist + 14f * e * e;
+                    float tw = 0.7f + 0.3f * Mathf.Sin(Time.unscaledTime * 30f + j * 1.9f);
+                    float al = Mathf.Pow(1f - f, 1.3f) * tw;
+                    Color cc = Color.Lerp(Color.white, c, Mathf.Clamp01(e * 2.5f));
+                    float sz = e < 0.9f ? 2f : 1f;
+                    Rc(Mathf.Round(px), Mathf.Round(py), sz, sz, A(cc, al));
+                    if (e > 0.2f && e < 1.4f) Rc(Mathf.Round(px - Mathf.Cos(ang) * 2f), Mathf.Round(py - Mathf.Sin(ang) * 2f + 1f), 1, 1, A(c, al * 0.4f));   // short fading trail
+                }
+            }
+        }
+
+        float CarDx(float tt) { float a = tt - 32f; return a <= 0f ? 0f : 35f * a * a; }
+
+        void DrawStory()
+        {
+            zm = 1f;
             float tod = Tod(t);
 
             // ---- the man's story path ----
             float manX, manY; string[] pose = Stand; bool flip = false; bool manVisible = true;
             float cam;
-            float walkSlow = Mathf.FloorToInt(t / 0.5f) % 2 == 0 ? 1 : 0, walkFast = Mathf.FloorToInt(t / 0.13f) % 2 == 0 ? 1 : 0;
 
             if (t < 7f)
             {
-                manX = 14f * t; pose = walkSlow > 0 ? WalkA : WalkB;
+                manX = 14f * t; pose = WalkCycle(t * 1.1f);
                 cam = manX - 90f;
             }
             else if (t < 11.6f)
@@ -607,7 +837,7 @@ namespace DuskDrift
             else if (t < 16.6f)
             {
                 float u = Smooth((t - 11.6f) / 5f);
-                manX = Mathf.Lerp(98f, 380f, u); pose = walkFast > 0 ? WalkA : WalkB;
+                manX = Mathf.Lerp(98f, 380f, u); pose = WalkCycle(t * 2.4f);
                 cam = manX - 90f;
             }
             else if (t < 19f)
@@ -650,7 +880,7 @@ namespace DuskDrift
                 for (int i = 1; i < at.Length; i++) if (t >= at[i - 1] && t < at[i]) manX = Mathf.Lerp(ax[i - 1], ax[i], Smooth((t - at[i - 1]) / (at[i] - at[i - 1]) * 1.6f));
                 if (t >= at[at.Length - 1]) manX = 405f;
                 bool moving = (t >= 21.6f && t < 22.4f) || (t >= 24.0f && t < 24.4f) || (t >= 28.0f && t < 28.8f) || (t >= 30f);
-                if (moving) pose = walkFast > 0 ? WalkA : WalkB; else pose = Work;
+                if (moving) pose = WalkCycle(t * 2.4f); else pose = Work;
                 if (t >= 24.4f && t < 28f) { manX = CarX + p.paint; manYOff = 7f; }
                 if (t >= 28.8f) pose = Stand;
                 // walks in front of the car for the paint stage, then to the door
@@ -658,13 +888,17 @@ namespace DuskDrift
                 if (t >= 28.8f) flip = false;
             }
             if (t >= 30.6f) manVisible = false;
+            float prevManX = lastManX; lastManX = manX;
             if (t >= 7f && t < 11.6f) flip = false;
+
+            cam += camPan;
 
             // ---- scene ----
             Desert(cam, tod);
+            if (hold) Fireworks(holdU);
 
             // far gantry the race is held under
-            Gantry(CarX + 150f - cam, tod);
+            Gantry(CarX + 150f - cam, tod, hold ? Smooth((holdU - 2.2f) / 1.4f) : 0f);
 
             // glint from the car in the distance (7.6 to 11.6)
             if (t > 7.6f && t < 11.8f)
@@ -718,8 +952,9 @@ namespace DuskDrift
             if (manVisible && t < 30.6f)
             {
                 float gy = GroundY(manX);
-                float bob = (pose == WalkA || pose == WalkB) ? 0f : (pose == Work && t > 16.8f && t < 19f ? (Mathf.FloorToInt(t / 0.17f) % 2) : 0f);
-                if (t < 7f) bob = Mathf.Abs(Mathf.Sin(t * 3f)) > 0.7f ? 1f : 0f;
+                bool walking = Mathf.Abs(manX - prevManX) > 0.02f;
+                float bob = walking ? (pose == Stand ? 0f : 1f) : (pose == Work && t > 16.8f && t < 19f ? (Mathf.FloorToInt(t / 0.17f) % 2) : 0f);
+                if (hold && holdU > 0.4f && holdU < Hold - 1.2f) pose = Cheer;
                 Man(pose, Mathf.Round(manX - cam), gy + manYOff + bob, flip, Mathf.Lerp(1f, 0.55f, tod / 2f));
                 // a spade while digging, a wrench while building
                 if (pose == Work)
@@ -748,9 +983,19 @@ namespace DuskDrift
                 Txt("FIXING UP: " + st, 6f, 14f, 160f, 12f, tagStyle, new Color(0.7f, 0.95f, 1f));
             }
 
+            if (hold)
+            {
+                int hi = -1;
+                for (int i = 0; i < holdCapT.Length; i++) if (holdU >= holdCapT[i]) hi = i;
+                if (hi >= 0)
+                {
+                    float hEnd = hi + 1 < holdCapT.Length ? holdCapT[hi + 1] : Hold;
+                    Txt(Typed(holdCap[hi], holdU - holdCapT[hi], 30f), 14f, VH - 8f - bars + 1f, VW - 28f, 12f, capStyle, new Color(1f, 0.96f, 0.86f, Mathf.Clamp01((hEnd - holdU) / 0.4f)));
+                }
+            }
             int ci = -1;
             for (int i = 0; i < capT.Length; i++) if (t >= capT[i]) ci = i;
-            if (ci >= 0 && t < 35.6f)
+            if (!hold && ci >= 0 && t < 35.6f)
             {
                 float age = t - capT[ci];
                 float end = ci + 1 < capT.Length ? capT[ci + 1] : 35.4f;
@@ -780,7 +1025,7 @@ namespace DuskDrift
 
         static float carX0(float wx, float cam) => wx - cam;
 
-        void Gantry(float x, float tod)
+        void Gantry(float x, float tod, float lit = 0f)
         {
             if (x < -40f || x > VW + 40f) return;
             float gy = GroundY(CarX + 150f);
@@ -791,6 +1036,22 @@ namespace DuskDrift
             Rc(x - 32, gy - 36, 68, 4, K(0xff3b6b));
             float b = 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 5f);
             for (int i = 0; i < 6; i++) Rc(x - 30 + i * 12, gy - 35, 3, 2, new Color(1f, 0.95f, 0.6f, b));
+            if (lit > 0.01f)
+            {
+                // the gantry lights up: sweeping searchlights and the tournament banner
+                for (int k = 0; k < 2; k++)
+                {
+                    float sway = Mathf.Sin(Time.unscaledTime * 1.3f + k * 2.4f) * 22f;
+                    for (int r = 0; r < 28; r++)
+                    {
+                        float yy = gy - 40f - r * 3f;
+                        Rc(x - 30f + k * 60f + sway * r / 28f - r * 0.35f, yy, 3f + r * 0.7f, 3, new Color(1f, 0.95f, 0.7f, 0.07f * lit * (1f - r / 30f)));
+                    }
+                }
+                Rc(x - 34, gy - 52, 72, 11, A(K(0x15101f), 0.85f * lit));
+                Rc(x - 34, gy - 52, 72, 1, A(K(0xff5c8a), lit)); Rc(x - 34, gy - 42, 72, 1, A(K(0xff5c8a), lit));
+                Txt("DUSK TOURNAMENT", x - 34f, gy - 52f, 72f, 10f, tagStyle, new Color(1f, 0.88f, 0.5f, lit), 0.4f);
+            }
         }
 
         // ---------------- story cards ----------------
