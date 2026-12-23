@@ -1810,8 +1810,8 @@ namespace DuskDrift
         }
 
         const float DriveS = 0.5f;
-        static readonly float[] driveFoot = { 220, 228, 232, 233, 234, 234, 235, 235, 235, 236 };
-        static readonly float[] driveCx = { 124, 124, 123, 123, 124, 126, 127, 127, 128, 128 };
+        static readonly float[] driveFoot = { 209, 211, 212, 212, 212, 212, 212, 212, 212, 212 };
+        static readonly float[] driveCx = { 124, 124, 123, 123, 124, 126, 127, 127, 128, 127 };
         Texture2D driveTex; bool driveTried;
 
         Texture2D DriveTexture()
