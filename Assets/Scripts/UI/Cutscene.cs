@@ -694,7 +694,7 @@ namespace DuskDrift
         const int HeroW = 64, HeroH = 128, HeroFoot = 96;    // native cell size, and the row of his soles
         const float HeroScale = 0.75f;                       // world units per sprite pixel
         Texture2D heroTex; bool heroTried;
-        const int PoseW = 96, PoseH = 64;                    // lying / sitting / stretching cells built from the hero's pixels
+        const int PoseW = 96, PoseH = 80, PoseGround = 76;                    // lying / sitting / stretching cells built from the hero's pixels
         Texture2D poseTex; bool poseTried;
         Texture2D Pose()
         {
@@ -727,7 +727,7 @@ namespace DuskDrift
         // frames: 0 stand, 1-2 walk steps, 3-8 run, 9 point, 10-11 work, 12-13 cheer (arms up, drawn tall)
         int HeroFrame(string[] pose, float spd)
         {
-            if (pose == Cheer) return (Mathf.FloorToInt(t * 3f) & 1) == 0 ? 9 : 0;   // arm out at the sky, then back to standing, with a hop
+            if (pose == Cheer) return 12 + (Mathf.FloorToInt(t * 2.5f) & 1);          // arm thrown up at the fireworks, in a jump
             if (pose == Point) return 9;
             if (pose == Work) return 10 + (Mathf.FloorToInt(t / 0.17f) & 1);
             if (spd > 45f) return 3 + (Mathf.FloorToInt(t * 11f) % 6);
@@ -741,9 +741,18 @@ namespace DuskDrift
         {
             var tex = Hero();
             if (tex == null) { Man(pose, x, y, flip, shade); return; }
+            var pc = pose == Cheer ? Pose() : null;
+            if (pc != null)
+            {
+                // cheering: arm thrown up at the fireworks, face tipped to the sky, with a hop
+                float hop = Mathf.Round(Mathf.Abs(Mathf.Sin(t * 6f)) * 4f);
+                float ux = (3f * PoseW) / pc.width, uw = (float)PoseW / pc.width;
+                Tex(pc, x - 48f * HeroScale, y - PoseGround * HeroScale - hop, PoseW * HeroScale, PoseH * HeroScale, flip ? new Rect(ux + uw, 0f, -uw, 1f) : new Rect(ux, 0f, uw, 1f), shade);
+                return;
+            }
             int f = HeroFrame(pose, spd);
             // the cheer frames are drawn tall (soles 7 rows lower): lift them so his feet land on the sand, plus a little hop
-            float off = pose == Cheer ? Mathf.Round(Mathf.Abs(Mathf.Sin(t * 6f)) * 4f) : 0f;
+            float off = pose == Cheer ? Mathf.Round(Mathf.Abs(Mathf.Sin(t * 6f)) * 4f) + 6.75f : 0f;
             Spr(tex, f, x - HeroW * HeroScale / 2f, y - HeroFoot * HeroScale - off, flip, shade);
         }
 
@@ -1174,7 +1183,7 @@ namespace DuskDrift
                 const float S = HeroScale;
                 int cell = u < 2.9f ? 0 : (u > 3.9f && u < 4.9f ? 2 : 1);
                 float rise = cell == 0 ? 0f : Smooth((u - 2.9f) / 0.5f);
-                float x0 = sx - 46f * S, y0 = gy - 60f * S;      // the cells' sand line is row 60
+                float x0 = sx - 46f * S, y0 = gy - PoseGround * S;      // the cells' sand line
                 if (cell == 0 && u > 2.3f) y0 -= Mathf.Round(Smooth((u - 2.3f) / 0.6f) * 1f);          // props himself up a touch
                 Tex(pose, x0, y0, PoseW * S, PoseH * S, new Rect(cell * (float)PoseW / pose.width, 0f, (float)PoseW / pose.width, 1f), 1f);
                 if (cell == 0)
@@ -1353,7 +1362,7 @@ namespace DuskDrift
             if (hold) Fireworks(holdU);
 
             // far gantry the race is held under
-            Gantry(CarX + 150f - cam, tod, hold ? Smooth((holdU - 2.2f) / 1.4f) : 0f);
+            if (hold || t >= HoldAt) Gantry(CarX + 150f - cam, tod, hold ? Smooth((holdU - 2.2f) / 1.4f) : 1f);       // kept out of sight until the fireworks reveal it
 
             // glint from the car in the distance (7.6 to 11.6)
             if (t > 7.6f && t < 11.8f)
