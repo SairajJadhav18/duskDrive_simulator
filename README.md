@@ -101,6 +101,8 @@ The cars live in `Assets/Resources/Cars` as PNG sheets with a `.bytes` extension
 ## Credits
 
 - Cars: [Rally Cars Low Poly 3D Models](https://github.com/kayquer/rally-cars-low-poly-3d-models) by Kayque Rotondo, CC0 1.0 (public domain).
+- Intro hero: [Pixel Character Base Animations](https://retraissance.itch.io/pixel-character-base-animations-64x64) by Retraissance, CC0.
+- Full list with licences and what we changed: [CREDITS.md](CREDITS.md).
 
 ## Next steps
 
