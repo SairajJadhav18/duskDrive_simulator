@@ -1,0 +1,874 @@
+using UnityEngine;
+
+namespace DuskDrift
+{
+    /// <summary>
+    /// The story: an opening cutscene, short story cards between levels, and a fade used for every screen change.
+    /// Everything is drawn in code on a virtual 320x180 pixel grid (no art files), in the same chunky pixel style as the rest of the game.
+    ///
+    /// Intro (about 42 s): a driver stranded in the Dusk Desert finds a rusted scrap car body half buried in the sand,
+    /// digs it out, rebuilds it from scrap (wheels, engine, paint, lights) and drives off to enter the race.
+    /// Skip with Enter, Space, Esc, Backspace or a click. Card: Enter or click (the first press finishes the typing).
+    /// </summary>
+    public class Cutscene : MonoBehaviour
+    {
+        enum Mode { None, Intro, Card }
+
+        public const string IntroSeenKey = "DuskDrift.IntroSeen";
+        const int VW = 320, VH = 180;
+        const float IntroLength = 42f;
+        const float CarX = 420f;       // world x of the scrap car
+
+        Mode mode = Mode.None;
+        float t, prevT, openedAt;
+        System.Action onDone;
+        bool ending, clicked, typedAll;
+        LevelId cardLevel;
+
+        // screen fade (used by Run)
+        float fade;
+        int fadePhase;                 // 0 none, 1 fading out, 2 fading in
+        System.Action fadeAction;
+
+        /// <summary>True while the intro or a story card is on screen.</summary>
+        public bool Active => mode != Mode.None;
+        /// <summary>True while a fade is running: ignore new menu clicks.</summary>
+        public bool Busy => fadePhase != 0 || ending;
+
+        // ---------------- public API ----------------
+
+        /// <summary>Fades to black, runs the action while the screen is black, then fades back in.</summary>
+        public void Run(System.Action a)
+        {
+            if (fadePhase != 0) return;
+            fadeAction = a; fadePhase = 1;
+        }
+
+        public void PlayIntro(System.Action done)
+        {
+            mode = Mode.Intro; t = 0f; prevT = -1f; openedAt = Time.unscaledTime; onDone = done; ending = false; clicked = false;
+            GameAudio.PlayMusic(MusicId.Menu);
+        }
+
+        public void PlayCard(LevelId level, System.Action done)
+        {
+            mode = Mode.Card; t = 0f; prevT = -1f; openedAt = Time.unscaledTime; onDone = done; ending = false; clicked = false;
+            cardLevel = level; typedAll = false;
+            GameAudio.PlayMusic(MusicId.Menu);
+        }
+
+        static string[] CardText(LevelId l)
+        {
+            switch (l)
+            {
+                case LevelId.Sand:
+                    return new[] { "ROUND 2", "GOLDEN DUNES",
+                        "One win, and the sand started to remember his name. The dunes are where he learned to drive: loose, hot and honest. Nobody here lets a rival slip by." };
+                case LevelId.Castle:
+                    return new[] { "FINAL ROUND", "THE ENDLESS CASTLE",
+                        "Past the last dune, a red castle rises out of the dust. Nobody has ever found its finish line. If he wants to be the best racer in the world, it ends here." };
+                default:
+                    return new[] { "ENCORE", "SUNSET BEACH",
+                        "Nobody beats the best racer twice. The tide is out, the lights are low, and he rolls back onto the grid to prove it again." };
+            }
+        }
+
+        // ---------------- update ----------------
+
+        void Update()
+        {
+            float dt = Time.unscaledDeltaTime;
+
+            // fades
+            if (fadePhase == 1)
+            {
+                fade += dt / 0.22f;
+                if (fade >= 1f) { fade = 1f; var a = fadeAction; fadeAction = null; fadePhase = 2; a?.Invoke(); }
+            }
+            else if (fadePhase == 2)
+            {
+                fade -= dt / 0.28f;
+                if (fade <= 0f) { fade = 0f; fadePhase = 0; }
+            }
+
+            if (mode == Mode.None) return;
+            prevT = t;
+            t += dt;
+
+            if (mode == Mode.Intro) IntroSounds();
+
+            bool pressed = clicked || GameInput.ConfirmPressed() || GameInput.BackPressed();
+            clicked = false;
+            if (ending || Time.unscaledTime - openedAt < 0.5f) return;
+
+            if (mode == Mode.Intro)
+            {
+                if (pressed || t > IntroLength) End();
+            }
+            else
+            {
+                if (pressed)
+                {
+                    if (!typedAll) { t = 100f; typedAll = true; }   // first press finishes the typing
+                    else End();
+                }
+            }
+        }
+
+        void End()
+        {
+            if (ending) return;
+            ending = true;
+            GameAudio.Play(Sfx.Click);
+            bool intro = mode == Mode.Intro;
+            Run(() =>
+            {
+                mode = Mode.None; ending = false;
+                if (intro) { PlayerPrefs.SetInt(IntroSeenKey, 1); PlayerPrefs.Save(); }
+                var d = onDone; onDone = null;
+                d?.Invoke();
+            });
+        }
+
+        static readonly float[] sfxAt = { 20.2f, 21.2f, 22.2f, 28.4f, 31.0f, 8.4f };
+        static readonly Sfx[] sfxId = { Sfx.Thud, Sfx.Thud, Sfx.Click, Sfx.Coin, Sfx.Turbo, Sfx.Item };
+        void IntroSounds()
+        {
+            for (int i = 0; i < sfxAt.Length; i++)
+                if (prevT < sfxAt[i] && t >= sfxAt[i]) GameAudio.Play(sfxId[i]);
+        }
+
+        // ---------------- drawing basics ----------------
+
+        float sc, ox, oy, styleFor = -1f;
+        GUIStyle capStyle, bigStyle, subStyle, tagStyle, hintStyle;
+
+        static Color K(int rgb, float a = 1f) => new Color(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, a);
+        static float Hs(float n) { float f = Mathf.Sin(n * 12.9898f) * 43758.5453f; return f - Mathf.Floor(f); }
+        static float Smooth(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
+        static float Ease(float x) { x = Mathf.Clamp01(x); return 1f - (1f - x) * (1f - x); }
+        static Color Mul(Color c, float k) => new Color(c.r * k, c.g * k, c.b * k, c.a);
+        static Color A(Color c, float a) => new Color(c.r, c.g, c.b, a);
+
+        void Rc(float x, float y, float w, float h, Color c)
+        {
+            if (c.a <= 0.003f || w <= 0f || h <= 0f) return;
+            float x0 = Mathf.Round(ox + x * sc), y0 = Mathf.Round(oy + y * sc);
+            float x1 = Mathf.Round(ox + (x + w) * sc), y1 = Mathf.Round(oy + (y + h) * sc);
+            if (x1 <= x0) x1 = x0 + 1f;
+            if (y1 <= y0) y1 = y0 + 1f;
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(x0, y0, x1 - x0, y1 - y0), Texture2D.whiteTexture);
+        }
+
+        void Disc(float cx, float cy, float r, Color c)
+        {
+            int ri = Mathf.CeilToInt(r);
+            for (int dy = -ri; dy < ri; dy++)
+            {
+                float yy = dy + 0.5f;
+                float hw = Mathf.Sqrt(Mathf.Max(0f, r * r - yy * yy));
+                if (hw > 0.2f) Rc(Mathf.Round(cx - hw), Mathf.Round(cy) + dy, Mathf.Round(hw * 2f), 1f, c);
+            }
+        }
+
+        void Styles()
+        {
+            if (capStyle != null && Mathf.Approximately(styleFor, sc)) return;
+            styleFor = sc;
+            GUIStyle Make(float size, TextAnchor a, FontStyle f) => new GUIStyle(GUI.skin.label)
+            {
+                fontSize = Mathf.Max(8, Mathf.RoundToInt(size * sc)), fontStyle = f, alignment = a, wordWrap = true, clipping = TextClipping.Overflow
+            };
+            capStyle = Make(6.4f, TextAnchor.MiddleCenter, FontStyle.BoldAndItalic);
+            bigStyle = Make(17f, TextAnchor.MiddleCenter, FontStyle.BoldAndItalic);
+            subStyle = Make(6.8f, TextAnchor.UpperCenter, FontStyle.Bold);
+            tagStyle = Make(5.2f, TextAnchor.MiddleLeft, FontStyle.Bold);
+            hintStyle = Make(5f, TextAnchor.MiddleRight, FontStyle.Normal);
+        }
+
+        void Txt(string s, float x, float y, float w, float h, GUIStyle st, Color c, float shadow = 0.7f)
+        {
+            var r = new Rect(x * sc, y * sc, w * sc, h * sc);
+            st.normal.textColor = new Color(0.04f, 0.01f, 0.08f, 0.9f);
+            GUI.Label(new Rect(r.x + sc * shadow, r.y + sc * shadow, r.width, r.height), s, st);
+            st.normal.textColor = c;
+            GUI.Label(r, s, st);
+        }
+
+        static string Typed(string s, float age, float cps)
+        {
+            int n = Mathf.Clamp(Mathf.FloorToInt(age * cps), 0, s.Length);
+            return s.Substring(0, n);
+        }
+
+        void OnGUI()
+        {
+            var e = Event.current;
+            if (e.type == EventType.MouseDown && mode != Mode.None) { clicked = true; e.Use(); }
+            if (e.type != EventType.Repaint) return;
+            GUI.depth = -1000;
+            float W = Screen.width, H = Screen.height;
+
+            if (mode != Mode.None)
+            {
+                sc = Mathf.Max(1f, Mathf.Min(W / VW, H / VH));
+                float px = (W - VW * sc) / 2f, py = (H - VH * sc) / 2f;
+                GUI.color = Color.black;
+                GUI.DrawTexture(new Rect(0, 0, W, H), Texture2D.whiteTexture);
+                Styles();
+                GUI.BeginClip(new Rect(px, py, VW * sc, VH * sc));
+                ox = 0f; oy = 0f;
+                if (mode == Mode.Intro) DrawIntro(); else DrawCard();
+                GUI.EndClip();
+
+                // skip hint, blinking gently
+                if (t > 1.5f && !ending)
+                {
+                    float b = 0.55f + 0.35f * Mathf.Sin(Time.unscaledTime * 4f);
+                    string h = mode == Mode.Intro ? "ENTER / SPACE / CLICK: SKIP" : (typedAll || t > 4f ? "ENTER / CLICK: CONTINUE" : "");
+                    hintStyle.normal.textColor = new Color(1f, 1f, 1f, b);
+                    GUI.Label(new Rect(W - px - 326f * sc, H - py - 14f * sc, 320f * sc, 12f * sc), h, hintStyle);
+                }
+            }
+
+            if (fade > 0.002f)
+            {
+                GUI.color = new Color(0.02f, 0.01f, 0.05f, Mathf.Clamp01(fade));
+                GUI.DrawTexture(new Rect(0, 0, W, H), Texture2D.whiteTexture);
+            }
+            GUI.color = Color.white;
+        }
+
+        // ---------------- palettes ----------------
+
+        static readonly Color[] skyTop = { K(0x3d8fe0), K(0x5b3a8f), K(0x140a30) };
+        static readonly Color[] skyHor = { K(0xf5e0a8), K(0xff9a5a), K(0xc2386a) };
+        static readonly Color[] duneFar = { K(0xe7b56a), K(0xb5604a), K(0x4a2250) };
+        static readonly Color[] duneMid = { K(0xd99a4e), K(0x9a4a42), K(0x3a1a46) };
+        static readonly Color[] duneNear = { K(0xc9823a), K(0x7a3a3a), K(0x2c1238) };
+
+        static Color Pal(Color[] a, float tod)
+        {
+            int i = Mathf.Clamp(Mathf.FloorToInt(tod), 0, a.Length - 2);
+            return Color.Lerp(a[i], a[i + 1], Mathf.Clamp01(tod - i));
+        }
+
+        static float Tod(float t)
+        {
+            if (t < 19f) return Mathf.Lerp(0f, 0.35f, t / 19f);
+            if (t < 30f) return Mathf.Lerp(0.35f, 1.9f, (t - 19f) / 11f);
+            return 1.9f;
+        }
+
+        static float GroundY(float wx) => Mathf.Round(148f + 3f * Mathf.Sin(wx * 0.021f) + 1.5f * Mathf.Sin(wx * 0.07f + 2f));
+
+        // ---------------- the desert ----------------
+
+        void Desert(float cam, float tod)
+        {
+            const float horizon = 112f;
+            // sky in chunky bands
+            Color top = Pal(skyTop, tod), hor = Pal(skyHor, tod);
+            const int bands = 28;
+            for (int i = 0; i < bands; i++)
+            {
+                float f = i / (float)(bands - 1);
+                Rc(0, horizon * i / bands, VW, horizon / bands + 1.5f, Color.Lerp(top, hor, f * f));
+            }
+            // stars when it gets dark
+            float night = Mathf.Clamp01((tod - 1.3f) / 0.5f);
+            if (night > 0f)
+                for (int i = 0; i < 46; i++)
+                {
+                    float tw = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (1.5f + Hs(i) * 2f) + i);
+                    Rc(Mathf.Round(Hs(i * 3.1f) * VW), Mathf.Round(Hs(i * 7.7f + 1f) * 70f), 1, 1, new Color(1f, 1f, 1f, night * (0.3f + 0.6f * tw)));
+                }
+            // the sun
+            float sx = 40f + tod * 110f, sy = 108f - 78f * Mathf.Sin(Mathf.PI * Mathf.Clamp01(tod / 2.05f));
+            Color sun = Color.Lerp(K(0xfff4c0), K(0xff7a3a), tod / 2f);
+            Disc(sx, sy, 22f, A(sun, 0.10f));
+            Disc(sx, sy, 17f, A(sun, 0.16f));
+            Disc(sx, sy, 12f, sun);
+
+            Dunes(cam, 0.15f, horizon, 5f, 0.020f, 2f, 0.07f, Pal(duneFar, tod));
+            Dunes(cam, 0.45f, 124f, 6f, 0.016f, 3f, 0.05f, Pal(duneMid, tod));
+
+            // near ground, with a lighter lip on top
+            Color near = Pal(duneNear, tod), lip = Color.Lerp(near, Color.white, 0.18f);
+            for (int x = 0; x < VW; x += 2)
+            {
+                float y = GroundY(x + cam);
+                Rc(x, y, 2, VH - y, near);
+                Rc(x, y, 2, 1, lip);
+            }
+            // speckles in the sand
+            for (int i = 0; i < 40; i++)
+            {
+                float wx = Mathf.Floor(cam / 400f) * 400f + Hs(i * 1.7f) * 400f + (Hs(i * 1.7f) * 400f < cam - Mathf.Floor(cam / 400f) * 400f ? 400f : 0f);
+                float x = wx - cam;
+                if (x < 0 || x > VW) continue;
+                Rc(Mathf.Round(x), GroundY(wx) + 4f + Hs(i * 5.3f) * 24f, 1, 1, Mul(near, 0.8f));
+            }
+            // cacti and rocks
+            float shade = Mathf.Lerp(1f, 0.4f, tod / 2f);
+            int k0 = Mathf.FloorToInt(cam / 90f) - 1;
+            for (int k = k0; k < k0 + 6; k++)
+            {
+                float wx = k * 90f + Hs(k * 2.3f) * 60f;
+                if (Mathf.Abs(wx - CarX) < 70f && (k % 2 == 0)) continue;    // keep the car's patch clear
+                float x = Mathf.Round(wx - cam), gy = GroundY(wx);
+                if (x < -12 || x > VW + 12) continue;
+                if (Hs(k * 9.1f) > 0.45f)
+                {
+                    float h = 11f + Hs(k * 4.4f) * 8f;
+                    Color g = Mul(K(0x3f7a3a), shade);
+                    Rc(x - 1, gy - h, 3, h, g);
+                    Rc(x - 5, gy - h * 0.62f, 2, 1 + h * 0.2f, g); Rc(x - 5, gy - h * 0.62f, 5, 1, g);
+                    Rc(x + 3, gy - h * 0.45f, 2, 1 + h * 0.2f, g); Rc(x + 1, gy - h * 0.45f, 4, 1, g);
+                    Rc(x, gy - h, 1, h, Mul(g, 1.25f));
+                }
+                else
+                {
+                    Color r = Mul(K(0x8a5a3a), shade);
+                    Rc(x - 4, gy - 3, 9, 4, r); Rc(x - 2, gy - 5, 5, 2, r); Rc(x - 4, gy - 3, 9, 1, Mul(r, 1.2f));
+                }
+            }
+        }
+
+        void Dunes(float cam, float par, float baseY, float a1, float f1, float a2, float f2, Color col)
+        {
+            float off = cam * par;
+            for (int x = 0; x < VW; x += 2)
+            {
+                float wx = x + off;
+                float y = Mathf.Round(baseY + a1 * Mathf.Sin(wx * f1) + a2 * Mathf.Sin(wx * f2 + 1.7f));
+                Rc(x, y, 2, VH - y, col);
+            }
+        }
+
+        // ---------------- the man ----------------
+
+        static readonly string[] Stand =
+        {
+            ".hhhhh..", "hhhhhhh.", "..sss...", "..sss...", ".bbbbb..", "sbbbbbs.", "s.bbb.s.", "..bbb...", "..ppp...", "..ppp...", "..p.p...", "..p.p...", ".kk.kk.."
+        };
+        static readonly string[] WalkA =
+        {
+            ".hhhhh..", "hhhhhhh.", "..sss...", "..sss...", ".bbbbb..", "sbbbbbs.", "s.bbb.s.", "..bbb...", "..ppp...", ".pp.pp..", ".p...pp.", "pp....p.", "k.....kk"
+        };
+        static readonly string[] WalkB =
+        {
+            ".hhhhh..", "hhhhhhh.", "..sss...", "..sss...", ".bbbbb..", ".sbbbs..", ".sbbbs..", "..bbb...", "..ppp...", "..ppp...", "..p.p...", "..p.p...", "..k.kk.."
+        };
+        static readonly string[] Point =
+        {
+            ".hhhhh..", "hhhhhhh.", "..sss..s", "..sss.s.", ".bbbbbs.", "sbbbbb..", "s.bbb...", "..bbb...", "..ppp...", "..ppp...", "..p.p...", "..p.p...", ".kk.kk.."
+        };
+        static readonly string[] Work =
+        {
+            ".hhhhh..", "hhhhhhh.", "..sss...", "..sss...", ".bbbbb..", ".bbbbbss", ".bbbbs..", "..bbb...", "..ppp...", "..ppp...", "..p.p...", "..p.p...", ".kk.kk.."
+        };
+
+        static Color ManColor(char ch)
+        {
+            switch (ch)
+            {
+                case 'h': return K(0xc9a15a);
+                case 's': return K(0xe0a878);
+                case 'b': return K(0x4f86b0);
+                case 'p': return K(0x3b3350);
+                case 'k': return K(0x241a1a);
+                default: return Color.clear;
+            }
+        }
+
+        /// <summary>Draws a sprite with its feet at (x, y). flip mirrors it so he can face left.</summary>
+        void Man(string[] rows, float x, float y, bool flip, float shade)
+        {
+            float top = y - rows.Length;
+            for (int r = 0; r < rows.Length; r++)
+            {
+                string row = rows[r];
+                int c = 0;
+                while (c < row.Length)
+                {
+                    char ch = row[c];
+                    int e = c;
+                    while (e < row.Length && row[e] == ch) e++;
+                    if (ch != '.')
+                    {
+                        float x0 = flip ? x + 4f - e : x - 4f + c;
+                        Rc(Mathf.Round(x0), Mathf.Round(top + r), e - c, 1, Mul(ManColor(ch), shade));
+                    }
+                    c = e;
+                }
+            }
+        }
+
+        // ---------------- particles ----------------
+
+        /// <summary>n little bits thrown out from a point at time t0, falling back down under gravity and fading.</summary>
+        void Burst(float x, float y, float t0, float dur, int n, Color c, float speed, float up, float grav, float size, float seed)
+        {
+            float age = t - t0;
+            if (age < 0f || age > dur) return;
+            float f = age / dur;
+            for (int i = 0; i < n; i++)
+            {
+                float ang = (Hs(i * 3.7f + seed) - 0.5f) * 3.1f;
+                float sp = speed * (0.4f + Hs(i * 1.9f + seed));
+                float px = x + Mathf.Sin(ang) * sp * age;
+                float py = y - up * Hs(i * 5.1f + seed) * age * 6f * (1f - f) + grav * age * age * 14f - Mathf.Cos(ang) * sp * age * 0.5f;
+                Rc(Mathf.Round(px), Mathf.Round(py), size, size, A(c, (1f - f)));
+            }
+        }
+
+        /// <summary>Soft rising puffs, for smoke and dust.</summary>
+        void Puffs(float x, float y, float t0, float dur, int n, Color c, float rise, float drift, float seed)
+        {
+            float age = t - t0;
+            if (age < 0f || age > dur) return;
+            for (int i = 0; i < n; i++)
+            {
+                float a = age - i * (dur / (n * 2f));
+                if (a < 0f) continue;
+                float f = a / dur;
+                if (f > 1f) continue;
+                float sz = 2f + f * 5f;
+                Rc(Mathf.Round(x + drift * a + (Hs(i + seed) - 0.5f) * 3f - sz / 2f), Mathf.Round(y - rise * a - sz / 2f), Mathf.Round(sz), Mathf.Round(sz), A(c, 0.5f * (1f - f)));
+            }
+        }
+
+        // ---------------- the car ----------------
+
+        // Everything below is relative to the car: local x from -32 to 32 (it faces right), local y up is negative from the body's bottom edge.
+        float carX, carGy, carBy, paintX;
+
+        class CarPose
+        {
+            public float paint = -40f;         // local x the new paint has reached
+            public float wheelF, wheelR;       // 0 not there .. 1 fitted
+            public float hood;                 // 0 closed .. 1 open
+            public float lights;
+            public float buried;               // 0 free .. 1 deep in the sand
+            public float dip;                  // body squash after a wheel lands
+            public float spin;                 // wheel rotation
+            public bool driver;
+            public float shake;
+        }
+
+        void Car(float wx, float cam, float tod, CarPose p)
+        {
+            carX = Mathf.Round(wx - cam + (p.shake > 0f ? (Hs(Time.unscaledTime * 40f) - 0.5f) * p.shake : 0f));
+            carGy = flatGround ? flatY : GroundY(wx);
+            float wheelsDone = Mathf.Min(p.wheelF, p.wheelR);
+            carBy = carGy - 4f + 4f * (1f - wheelsDone) + p.dip;
+            paintX = p.paint;
+            Color paint = K(0xff3b6b), paintDk = K(0xc22850), rust = K(0x8a4b2a), rustDk = K(0x5e2f1c), glass = K(0x1d1624);
+
+            // shadow
+            Rc(carX - 33, carGy - 1, 66, 2, new Color(0f, 0f, 0f, 0.28f));
+            // wheel wells
+            Rc(carX - 26, carBy - 6, 14, 6, K(0x120c14));
+            Rc(carX + 12, carBy - 6, 14, 6, K(0x120c14));
+
+            // hull
+            PR(-31, -9, 62, 9, rust, paint);
+            PR(-31, -2, 62, 2, rustDk, paintDk);
+            PR(-31, -12, 14, 3, rust, paint);
+            if (p.hood < 0.05f) PR(17, -12, 14, 3, rust, paint);
+            else
+            {
+                // hood propped open: engine block showing, hood lifted
+                Rc(carX + 18, carBy - 12, 12, 3, K(0x6b6f7a)); Rc(carX + 20, carBy - 14, 4, 2, K(0xd9602e)); Rc(carX + 26, carBy - 13, 2, 1, K(0x9aa0aa));
+                Rc(carX + 17, carBy - 12 - 9 * p.hood, 14, 2, paintX > 24f ? paint : rust);
+                Rc(carX + 17, carBy - 12 - 9 * p.hood, 1, 9 * p.hood, rustDk);
+            }
+            PR(-16, -19, 31, 7, rust, paint);
+            PR(-13, -21, 25, 2, rust, paint);
+            // windows: cracked and dusty until the paint reaches them, then clean glass
+            Window(-14, -18, 12, 5, glass); Window(0, -18, 12, 5, glass);
+            if (p.driver)
+            {
+                Rc(carX + 3, carBy - 19, 5, 1, K(0xc9a15a)); Rc(carX + 4, carBy - 18, 3, 3, K(0xe0a878));
+            }
+            // gold racing stripe, only where the paint is
+            float sw = Mathf.Clamp(paintX + 31f, 0f, 62f);
+            if (sw > 0f) Rc(carX - 31, carBy - 5, sw, 2, K(0xffd166));
+            // rust patches until painted over
+            DrawRust(-26, -8, 5, 3); DrawRust(-8, -7, 7, 2); DrawRust(10, -9, 4, 4); DrawRust(22, -6, 6, 3); DrawRust(-6, -17, 4, 2); DrawRust(-20, -12, 3, 2);
+
+            // wheels
+            Wheel(-19, p.wheelR, p.spin, 1);
+            Wheel(19, p.wheelF, p.spin, 0);
+
+            // lights
+            if (p.lights > 0.01f)
+            {
+                float fl = p.lights * (0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 30f));
+                Rc(carX + 29, carBy - 8, 3, 3, Color.Lerp(K(0xfff2a8), Color.white, 0.5f));
+                Rc(carX - 32, carBy - 8, 2, 2, K(0xff2a3a));
+                Rc(carX + 32, carBy - 9, 22 * fl, 5, new Color(1f, 0.95f, 0.6f, 0.10f));
+                Rc(carX + 32, carBy - 8, 34 * fl, 3, new Color(1f, 0.95f, 0.6f, 0.12f));
+                Rc(carX + 32, carBy - 7, 14 * fl, 1, new Color(1f, 1f, 0.9f, 0.25f));
+            }
+
+            // sand over the buried part
+            if (p.buried > 0.01f)
+            {
+                Color near = Pal(duneNear, tod);
+                for (int x = -44; x < 44; x += 2)
+                {
+                    float f = 1f - (x * x) / (44f * 44f);
+                    float h = Mathf.Round(p.buried * 22f * f);
+                    if (h < 1f) continue;
+                    Rc(carX + x, carGy - h, 2, h + 2f, near);
+                    Rc(carX + x, carGy - h, 2, 1, Color.Lerp(near, Color.white, 0.18f));
+                }
+            }
+        }
+
+        void PR(float x, float y, float w, float h, Color rust, Color paint)
+        {
+            float a = Mathf.Clamp(paintX, x, x + w);
+            if (a > x) Rc(carX + x, carBy + y, a - x, h, paint);
+            if (a < x + w) Rc(carX + a, carBy + y, x + w - a, h, rust);
+            // a bright top edge on the painted part
+            if (a > x && h <= 3f) Rc(carX + x, carBy + y, a - x, 1, Color.Lerp(paint, Color.white, 0.35f));
+        }
+
+        void Window(float x, float y, float w, float h, Color broken)
+        {
+            bool clean = paintX > x + w * 0.5f;
+            Rc(carX + x, carBy + y, w, h, clean ? K(0x7fd7ff) : broken);
+            if (clean) { Rc(carX + x + 1, carBy + y + 1, 3, 1, Color.white); Rc(carX + x, carBy + y + h - 1, w, 1, K(0x4aa8d6)); }
+            else { Rc(carX + x + 2, carBy + y, 1, h, K(0x4a4252)); Rc(carX + x + 3, carBy + y + 2, 4, 1, K(0x4a4252)); }
+        }
+
+        void DrawRust(float x, float y, float w, float h)
+        {
+            if (paintX > x + w) return;
+            float x0 = Mathf.Max(x, paintX);
+            Rc(carX + x0, carBy + y, x + w - x0, h, K(0x3a2118));
+            Rc(carX + x0, carBy + y, Mathf.Max(0f, x + w - x0 - 1), 1, K(0xb5651d));
+        }
+
+        void Wheel(float lx, float u, float spin, int id)
+        {
+            if (u <= 0.001f) return;
+            float drop = -Mathf.Pow(1f - Mathf.Clamp01(u), 2f) * 36f;
+            float cx = carX + lx, cy = carGy - 5f + drop;
+            Disc(cx, cy, 5f, K(0x16121a));
+            Disc(cx, cy, 2.6f, K(0xaab0bc));
+            Disc(cx, cy, 1.2f, K(0x555a66));
+            // two spokes that turn
+            bool a = Mathf.FloorToInt(spin * 1.5f + id) % 2 == 0;
+            if (a) { Rc(cx - 3, cy, 6, 1, K(0x555a66)); } else { Rc(cx, cy - 3, 1, 6, K(0x555a66)); }
+            Rc(cx - 4, cy - 4, 2, 1, K(0x3a3442));
+        }
+
+        // ---------------- the intro ----------------
+
+        static readonly float[] capT = { 0.8f, 7.4f, 11.6f, 17.0f, 19.3f, 24.3f, 28.6f, 31.2f };
+        static readonly string[] capS =
+        {
+            "Somewhere in the Dusk Desert... a driver with no ride, no water and no plan.",
+            "Then, far off in the sand, a glint.",
+            "Something big. Something metal.",
+            "A rusted scrap car body. No wheels. No engine. No paint.",
+            "He had a wrench, a pile of junk, and a dream.",
+            "Day after day, bolt by bolt...",
+            "...until the shell became a racer.",
+            "A race was starting at the edge of the desert. He entered."
+        };
+
+        float CarDx(float tt) { float a = tt - 32f; return a <= 0f ? 0f : 35f * a * a; }
+
+        void DrawIntro()
+        {
+            float tod = Tod(t);
+
+            // ---- the man's story path ----
+            float manX, manY; string[] pose = Stand; bool flip = false; bool manVisible = true;
+            float cam;
+            float walkSlow = Mathf.FloorToInt(t / 0.5f) % 2 == 0 ? 1 : 0, walkFast = Mathf.FloorToInt(t / 0.13f) % 2 == 0 ? 1 : 0;
+
+            if (t < 7f)
+            {
+                manX = 14f * t; pose = walkSlow > 0 ? WalkA : WalkB;
+                cam = manX - 90f;
+            }
+            else if (t < 11.6f)
+            {
+                manX = 98f; cam = 8f;
+                pose = t > 9.2f ? Point : Stand;
+            }
+            else if (t < 16.6f)
+            {
+                float u = Smooth((t - 11.6f) / 5f);
+                manX = Mathf.Lerp(98f, 380f, u); pose = walkFast > 0 ? WalkA : WalkB;
+                cam = manX - 90f;
+            }
+            else if (t < 19f)
+            {
+                manX = 380f; pose = Work; cam = Mathf.Lerp(290f, 260f, Smooth((t - 16.6f) / 1.6f));
+            }
+            else
+            {
+                cam = 260f; manX = 375f; pose = Work;
+            }
+
+            // car state through the story
+            var p = new CarPose();
+            p.buried = t < 16.6f ? 0.9f : Mathf.Lerp(0.9f, 0.04f, Smooth((t - 16.8f) / 2.2f));
+            if (t > 19f)
+            {
+                p.wheelR = Ease((t - 19.5f) / 0.9f); p.wheelF = Ease((t - 20.4f) / 0.9f);
+                if (t < 19.5f) p.wheelR = 0f;
+                if (t < 20.4f) p.wheelF = 0f;
+                // the body dips as each wheel lands
+                p.dip = (t > 20.4f && t < 20.55f ? 1f : 0f) + (t > 21.3f && t < 21.45f ? 1f : 0f);
+                // engine bay
+                if (t > 22.0f && t < 24.2f) p.hood = Smooth((t - 22.0f) / 0.6f) * (t > 23.6f ? 1f - Smooth((t - 23.6f) / 0.6f) : 1f);
+                // paint wipes along the body
+                if (t > 24.4f) p.paint = Mathf.Lerp(-40f, 40f, Mathf.Clamp01((t - 24.4f) / 3.6f));
+                if (t > 28.2f) p.lights = Mathf.Clamp01((t - 28.2f) * 2f);
+            }
+            float carWx = CarX;
+            if (t > 30.8f) p.driver = true;
+            if (t > 31.0f && t < 32.2f) p.shake = 2f;
+            if (t >= 32f) { carWx = CarX + CarDx(t); cam = 260f + 0.6f * CarDx(t); p.shake = 0.8f; p.spin = CarDx(t) * 0.5f; }
+
+            // stage positions for the man during the montage
+            float manYOff = 0f;
+            if (t >= 19f && t < 30.8f)
+            {
+                float[] ax = { 375f, 375f, 468f, 468f, CarX - 40f, CarX + 40f, 405f, 405f };
+                float[] at = { 19f, 21.6f, 22.4f, 24.0f, 24.4f, 28.0f, 28.8f, 30.4f };
+                manX = ax[0];
+                for (int i = 1; i < at.Length; i++) if (t >= at[i - 1] && t < at[i]) manX = Mathf.Lerp(ax[i - 1], ax[i], Smooth((t - at[i - 1]) / (at[i] - at[i - 1]) * 1.6f));
+                if (t >= at[at.Length - 1]) manX = 405f;
+                bool moving = (t >= 21.6f && t < 22.4f) || (t >= 24.0f && t < 24.4f) || (t >= 28.0f && t < 28.8f) || (t >= 30f);
+                if (moving) pose = walkFast > 0 ? WalkA : WalkB; else pose = Work;
+                if (t >= 24.4f && t < 28f) { manX = CarX + p.paint; manYOff = 7f; }
+                if (t >= 28.8f) pose = Stand;
+                // walks in front of the car for the paint stage, then to the door
+                if (t >= 28f && t < 28.8f) manYOff = Mathf.Lerp(7f, 0f, Smooth((t - 28f) / 0.8f));
+                if (t >= 28.8f) flip = false;
+            }
+            if (t >= 30.6f) manVisible = false;
+            if (t >= 7f && t < 11.6f) flip = false;
+
+            // ---- scene ----
+            Desert(cam, tod);
+
+            // far gantry the race is held under
+            Gantry(CarX + 150f - cam, tod);
+
+            // glint from the car in the distance (7.6 to 11.6)
+            if (t > 7.6f && t < 11.8f)
+            {
+                float gx = CarX - cam, gy = GroundY(CarX) - 7f;
+                if (gx < VW)
+                {
+                    float tw = 0.5f + 0.5f * Mathf.Sin(t * 9f);
+                    Color w = new Color(1f, 1f, 0.9f, 0.4f + 0.6f * tw);
+                    Rc(gx - 3, gy, 7, 1, w); Rc(gx, gy - 3, 1, 7, w); Rc(gx - 1, gy - 1, 3, 3, Color.white);
+                }
+            }
+            Car(carWx, cam, tod, p);
+
+            // dig dust / welding sparks / smoke / paint spray
+            if (t >= 16.8f && t < 19f) { float gy = GroundY(380f); Burst(380f - cam + 6f, gy - 3f, 16.8f + Mathf.Floor((t - 16.8f) / 0.35f) * 0.35f, 0.35f, 7, Pal(duneNear, tod), 14f, 1f, 1f, 1f, 3f); }
+            if (t > 20.35f && t < 20.6f) Burst(carX0(375f, cam), GroundY(CarX) - 1f, 20.35f, 0.5f, 8, Pal(duneFar, tod), 18f, 0.5f, 1f, 2f, 11f);
+            if (t > 21.3f && t < 21.5f) Burst(carX0(CarX + 19f, cam), GroundY(CarX) - 1f, 21.3f, 0.5f, 8, Pal(duneFar, tod), 18f, 0.5f, 1f, 2f, 17f);
+            if (t > 22.0f && t < 24.2f)
+            {
+                float by = GroundY(CarX) - 17f;
+                if ((int)(t * 10f) % 3 != 0) Burst(CarX + 24f - cam, by, Mathf.Floor(t * 6f) / 6f, 0.28f, 8, K(0xffe27a), 28f, 1f, 1f, 1f, 5f);
+                Puffs(CarX + 24f - cam, by - 2f, 22.6f, 1.6f, 6, K(0x2a2530), 7f, 2f, 3f);
+            }
+            if (t >= 24.4f && t < 28.2f)
+            {
+                float lx = CarX + p.paint - cam, by = GroundY(CarX) - 4f;
+                for (int i = 0; i < 5; i++) Rc(lx + 1f + Hs(i + Mathf.Floor(t * 20f)) * 6f, by - 4f - Hs(i * 3f + Mathf.Floor(t * 20f)) * 18f, 1, 1, new Color(1f, 0.55f, 0.7f, 0.9f));
+            }
+            if (t > 28.2f && t < 29.2f)
+            {
+                // a polish sparkle at the roof
+                float s = 1f - Mathf.Abs((t - 28.7f) / 0.5f);
+                if (s > 0f) { float sx = CarX - 4f - cam, sy = GroundY(CarX) - 26f; Rc(sx - 3, sy, 7, 1, new Color(1f, 1f, 1f, s)); Rc(sx, sy - 3, 1, 7, new Color(1f, 1f, 1f, s)); }
+            }
+            // the engine starts
+            if (t > 31.0f && t < 32.4f) Puffs(CarX - 34f - cam, GroundY(CarX) - 6f, 31.0f, 1.4f, 7, K(0xcccccc), 6f, -3f, 8f);
+            // dust trail while driving away
+            if (t >= 32f)
+                for (int i = 0; i < 16; i++)
+                {
+                    float age = i * 0.07f;
+                    float tt = t - age;
+                    if (tt < 32f) break;
+                    float wx = CarX + CarDx(tt) - 34f;
+                    float f = age / 1.1f;
+                    float sz = 3f + f * 8f;
+                    Rc(Mathf.Round(wx - cam - sz / 2f), Mathf.Round(GroundY(wx) - 3f - f * 10f - sz / 2f), Mathf.Round(sz), Mathf.Round(sz), A(Pal(duneFar, tod), 0.55f * (1f - f)));
+                }
+
+            if (manVisible && t < 30.6f)
+            {
+                float gy = GroundY(manX);
+                float bob = (pose == WalkA || pose == WalkB) ? 0f : (pose == Work && t > 16.8f && t < 19f ? (Mathf.FloorToInt(t / 0.17f) % 2) : 0f);
+                if (t < 7f) bob = Mathf.Abs(Mathf.Sin(t * 3f)) > 0.7f ? 1f : 0f;
+                Man(pose, Mathf.Round(manX - cam), gy + manYOff + bob, flip, Mathf.Lerp(1f, 0.55f, tod / 2f));
+                // a spade while digging, a wrench while building
+                if (pose == Work)
+                {
+                    float sw = Mathf.FloorToInt(t / 0.17f) % 2;
+                    if (t < 19f) { Rc(manX - cam + 4f, gy - 6f + sw * 2f, 1, 7, K(0x7a5a3a)); Rc(manX - cam + 3f, gy + sw * 2f, 3, 2, K(0xaab0bc)); }
+                    else { Rc(manX - cam + 4f, gy + manYOff - 8f + sw, 3, 1, K(0xaab0bc)); Rc(manX - cam + 6f, gy + manYOff - 9f + sw, 1, 3, K(0xaab0bc)); }
+                }
+                // an exclamation mark when he spots the glint
+                if (t > 8.5f && t < 10.8f)
+                {
+                    float hop = Mathf.Abs(Mathf.Sin((t - 8.5f) * 10f)) * 3f * (t < 9.2f ? 1f : 0f);
+                    Rc(manX - cam - 1f, gy - 24f - hop, 2, 5, K(0xffd166)); Rc(manX - cam - 1f, gy - 18f - hop, 2, 2, K(0xffd166));
+                }
+            }
+
+            // ---- overlays: cinema bars, captions, day counter, stage tag ----
+            float bars = 12f * Smooth(t / 1.2f) * (t > 35f ? 0f : 1f);
+            Rc(0, 0, VW, bars, Color.black); Rc(0, VH - bars - 8f, VW, bars + 8f, Color.black);
+
+            if (t >= 19f && t < 30.8f)
+            {
+                int day = 1 + Mathf.FloorToInt((t - 19f) / 11.8f * 7f);
+                Txt("DAY " + day, 240f, 14f, 76f, 12f, tagStyle, new Color(1f, 0.92f, 0.7f));
+                string st = t < 22f ? "WHEELS" : (t < 24.3f ? "ENGINE" : (t < 28.2f ? "PAINT" : "LIGHTS"));
+                Txt("FIXING UP: " + st, 6f, 14f, 160f, 12f, tagStyle, new Color(0.7f, 0.95f, 1f));
+            }
+
+            int ci = -1;
+            for (int i = 0; i < capT.Length; i++) if (t >= capT[i]) ci = i;
+            if (ci >= 0 && t < 35.6f)
+            {
+                float age = t - capT[ci];
+                float end = ci + 1 < capT.Length ? capT[ci + 1] : 35.4f;
+                float al = Mathf.Clamp01((end - t) / 0.4f);
+                string s = Typed(capS[ci], age, 30f);
+                Txt(s, 14f, VH - 8f - bars + 1f, VW - 28f, 12f, capStyle, new Color(1f, 0.96f, 0.86f, al));
+            }
+
+            // fade to the closing title
+            if (t > 35.2f)
+            {
+                float k = Smooth((t - 35.2f) / 0.9f);
+                Rc(0, 0, VW, VH, new Color(0.02f, 0.01f, 0.06f, k));
+            }
+            if (t > 36.4f)
+            {
+                for (int i = 0; i < 40; i++)
+                {
+                    float tw = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (1f + Hs(i)) + i);
+                    Rc(Mathf.Round(Hs(i * 3.3f) * VW), Mathf.Round(Hs(i * 8.1f) * VH), 1, 1, new Color(1f, 1f, 1f, 0.15f + 0.4f * tw));
+                }
+                Txt(Typed("ONE DREAM.", t - 36.6f, 14f), 0, 56f, VW, 24f, bigStyle, K(0xfff5dc));
+                Txt(Typed("BEST RACER ON EARTH.", t - 38.0f, 16f), 0, 80f, VW, 24f, bigStyle, K(0xff5c8a));
+                if (t > 40f) Txt("THREE TRACKS. ONE CHAMPION.", 0, 112f, VW, 12f, subStyle, K(0xffd166));
+            }
+        }
+
+        static float carX0(float wx, float cam) => wx - cam;
+
+        void Gantry(float x, float tod)
+        {
+            if (x < -40f || x > VW + 40f) return;
+            float gy = GroundY(CarX + 150f);
+            Color post = Mul(K(0x9aa0b0), Mathf.Lerp(1f, 0.55f, tod / 2f));
+            Rc(x - 38, gy - 34, 4, 34, post); Rc(x + 34, gy - 34, 4, 34, post);
+            Rc(x - 38, gy - 38, 80, 8, K(0x2a2040));
+            for (int i = 0; i < 20; i++) Rc(x - 38 + i * 4, gy - 38 + (i % 2) * 2, 4, 2, (i % 2 == 0) ? Color.white : K(0x15101f));
+            Rc(x - 32, gy - 36, 68, 4, K(0xff3b6b));
+            float b = 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 5f);
+            for (int i = 0; i < 6; i++) Rc(x - 30 + i * 12, gy - 35, 3, 2, new Color(1f, 0.95f, 0.6f, b));
+        }
+
+        // ---------------- story cards ----------------
+
+        void DrawCard()
+        {
+            var lines = CardText(cardLevel);
+            float tod = cardLevel == LevelId.Sand ? 0.9f : (cardLevel == LevelId.Castle ? 1.8f : 1.2f);
+
+            // backdrop: the level's sky, scrolling dunes, a road, and the finished car driving across
+            float cam = t * 40f;
+            Desert(cam, tod);
+            if (cardLevel == LevelId.Castle) CastleSilhouette(cam);
+            if (cardLevel == LevelId.Beach) SeaStrip(tod);
+
+            // road
+            Rc(0, 150, VW, 30, K(0x2a2236));
+            Rc(0, 150, VW, 1, K(0xff5c8a)); Rc(0, 179, VW, 1, K(0xff5c8a));
+            for (int i = -1; i < 12; i++) Rc(((i * 32f - cam * 2.2f) % 384f + 384f) % 384f - 32f, 164, 16, 2, K(0xffd166));
+
+            var p = new CarPose { paint = 99f, wheelF = 1f, wheelR = 1f, lights = 1f };
+            p.spin = t * 24f;
+            float slide = Ease(t / 1.1f);
+            float cx = Mathf.Lerp(-50f, 150f, slide);
+            float bob = Mathf.Round(Mathf.Sin(t * 14f) * 0.6f);
+            // park the car on the road: Car() draws on the desert ground line, so shift the drawing origin
+            carDrawOffset(cx, 168f + bob, tod, p);
+
+            // text panel
+            float pa = Smooth((t - 0.2f) / 0.5f);
+            Rc(0, 0, VW, 92f * pa, new Color(0.04f, 0.02f, 0.1f, 0.78f));
+            Rc(0, 92f * pa, VW, 1, K(0xff5c8a));
+            if (pa > 0.9f)
+            {
+                Txt(lines[0], 0, 6f, VW, 10f, subStyle, K(0xffd166));
+                Txt(lines[1], 0, 16f, VW, 22f, bigStyle, K(0xfff5dc));
+                string body = Typed(lines[2], t - 0.9f, 38f);
+                Txt(body, 30f, 42f, VW - 60f, 46f, subStyle, new Color(1f, 0.96f, 0.86f));
+                typedAll = typedAll || (t - 0.9f) * 38f >= lines[2].Length;
+            }
+        }
+
+        void carDrawOffset(float screenX, float groundY, float tod, CarPose p)
+        {
+            // Car() reads the ground from GroundY(world x); here the road is flat, so draw with a fixed world x
+            // whose ground is close, then nudge: simplest is to temporarily draw relative to a flat ground.
+            flatGround = true; flatY = groundY;
+            Car(screenX, 0f, tod, p);
+            flatGround = false;
+        }
+
+        bool flatGround; float flatY;
+
+        void CastleSilhouette(float cam)
+        {
+            Color c = K(0x2a0f26);
+            float off = -(cam * 0.2f) % 400f;
+            for (int rep = 0; rep < 2; rep++)
+            {
+                float x = off + rep * 400f + 120f;
+                Rc(x, 70, 60, 42, c);
+                for (int i = 0; i < 6; i++) Rc(x + i * 10, 66, 6, 4, c);
+                Rc(x - 14, 52, 12, 60, c); Rc(x + 62, 48, 12, 64, c);
+                Rc(x - 16, 48, 16, 4, c); Rc(x + 60, 44, 16, 4, c);
+                Rc(x + 24, 36, 12, 34, c); Rc(x + 22, 32, 16, 4, c);
+                Rc(x + 28, 78, 4, 8, K(0xffb35a)); Rc(x - 10, 62, 3, 5, K(0xffb35a)); Rc(x + 66, 60, 3, 5, K(0xffb35a));
+            }
+        }
+
+        void SeaStrip(float tod)
+        {
+            Color sea = Color.Lerp(K(0x2a6fb0), K(0x3a1a60), tod / 2f);
+            Rc(0, 104, VW, 10, sea);
+            for (int i = 0; i < 16; i++)
+            {
+                float x = ((i * 23f + Time.unscaledTime * 6f) % 340f) - 10f;
+                Rc(x, 106f + (i % 3) * 3f, 6, 1, A(Color.white, 0.5f));
+            }
+        }
+    }
+}

@@ -12,7 +12,7 @@ namespace DuskDrift
     {
         enum Mode { None, Title, Settings }
 
-        public System.Action OnPlay, OnQuit;
+        public System.Action OnPlay, OnQuit, OnStory;
 
         /// <summary>True while the title or settings screen is showing.</summary>
         public bool Active => mode != Mode.None;
@@ -74,7 +74,7 @@ namespace DuskDrift
             int v = GameInput.MenuVertical(), h = GameInput.MenuHorizontal();
             if (mode == Mode.Title)
             {
-                titleRow = (titleRow + v + 3) % 3;
+                titleRow = (titleRow + v + 4) % 4;
                 if (GameInput.ConfirmPressed()) ChooseTitle(titleRow);
                 return;
             }
@@ -91,8 +91,9 @@ namespace DuskDrift
         void ChooseTitle(int i)
         {
             titleRow = i;
-            if (i == 0) Defer(() => { HideAll(); OnPlay?.Invoke(); });
-            else if (i == 1) OpenSettings();
+            if (i == 0) Defer(() => OnPlay?.Invoke());      // the caller hides the title once the screen has faded out
+            else if (i == 1) Defer(() => OnStory?.Invoke());
+            else if (i == 2) OpenSettings();
             else Defer(() => OnQuit?.Invoke());
         }
 
@@ -245,13 +246,15 @@ namespace DuskDrift
             var tag = new Rect(0, drift.y + 150f * s, W, 40f * s);
             UiKit.Embossed(tag, "ARCADE CHASE RACER", tagline, Color.Lerp(Gold, Cream, 0.4f), k);
 
-            float bw = 480f * s, bh = 88f * s, gap = 18f * s;
-            float x = (W - bw) / 2f, y = H * 0.62f + (1f - slide) * H * 0.4f;
-            string[] names = { "PLAY", "SETTINGS", "QUIT" };
-            ButtonSkin[] skins = { ButtonSkin.Green, ButtonSkin.Steel, ButtonSkin.Orange };
-            for (int i = 0; i < 3; i++)
+            float bw = 480f * s, bh = 76f * s, gap = 14f * s;
+            float x = (W - bw) / 2f, y = H * 0.585f;
+            string[] names = { "PLAY", "STORY", "SETTINGS", "QUIT" };
+            ButtonSkin[] skins = { ButtonSkin.Green, ButtonSkin.Pink, ButtonSkin.Steel, ButtonSkin.Orange };
+            for (int i = 0; i < 4; i++)
             {
-                var r = new Rect(x, y + i * (bh + gap), bw, bh);
+                // buttons fly in one after another
+                float slideI = EaseOut(Mathf.Clamp01((t - 0.25f - 0.12f * i) / 0.6f));
+                var r = new Rect(x + (1f - slideI) * W * 0.5f * (i % 2 == 0 ? 1f : -1f), y + i * (bh + gap), bw, bh);
                 if (r.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseMove) titleRow = i;
                 if (i == titleRow)
                 {
