@@ -442,6 +442,59 @@ namespace DuskDrift
             }
         }
 
+        // ---- the hero sprite (recoloured CC0 "Pixel Character Base Animations" by Retraissance, baked to 26x52 cells) ----
+        /// <summary>Set to false to go back to the small drawn hero.</summary>
+        public static bool UseHeroSprite = true;
+        const int HeroW = 26, HeroH = 52, HeroFoot = 39;     // cell size, and the row of his soles
+        Texture2D heroTex; bool heroTried;
+
+        Texture2D Hero()
+        {
+            if (!UseHeroSprite) return null;
+            if (heroTried) return heroTex;
+            heroTried = true;
+            var ta = Resources.Load<TextAsset>("Intro/hero");
+            if (ta == null) return null;
+            var t2 = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!t2.LoadImage(ta.bytes)) return null;
+            t2.filterMode = FilterMode.Point; t2.wrapMode = TextureWrapMode.Clamp;
+            heroTex = t2;
+            return heroTex;
+        }
+
+        // frames: 0 stand, 1-2 walk steps, 3-8 run, 9 point, 10-11 work, 12-13 cheer (arms up, drawn tall)
+        int HeroFrame(string[] pose, float spd)
+        {
+            if (pose == Cheer) return 12 + (Mathf.FloorToInt(t * 4f) & 1);
+            if (pose == Point) return 9;
+            if (pose == Work) return 10 + (Mathf.FloorToInt(t / 0.17f) & 1);
+            if (spd > 45f) return 3 + (Mathf.FloorToInt(t * 11f) % 6);
+            if (pose == WalkA) return 1;
+            if (pose == WalkB) return 2;
+            return 0;
+        }
+
+        /// <summary>The hero standing with his soles at (x, y). Falls back to the drawn sprite when the PNG is missing.</summary>
+        void DrawMan(string[] pose, float x, float y, bool flip, float shade, float spd)
+        {
+            var tex = Hero();
+            if (tex == null) { Man(pose, x, y, flip, shade); return; }
+            int f = HeroFrame(pose, spd);
+            // the cheer frames are drawn tall (soles 7 rows lower): lift them so his feet land on the sand, plus a little hop
+            float off = f >= 12 ? 7f + Mathf.Round(Mathf.Abs(Mathf.Sin(t * 8f)) * 3f) : 0f;
+            Spr(tex, f, x - HeroW / 2f, y - HeroFoot - off, flip, shade);
+        }
+
+        void Spr(Texture2D tex, int frame, float x, float y, bool flip, float shade)
+        {
+            float w = HeroW, h = HeroH;
+            if (zm != 1f) { x = (x - zfx) * zm + zfx; y = (y - zfy) * zm + zfy; w *= zm; h *= zm; }
+            var r = new Rect(Mathf.Round(ox + x * sc), Mathf.Round(oy + y * sc), Mathf.Round(w * sc), Mathf.Round(h * sc));
+            float u0 = frame * (float)HeroW / tex.width, uw = (float)HeroW / tex.width;
+            GUI.color = new Color(shade, shade, shade, 1f);
+            GUI.DrawTextureWithTexCoords(r, tex, flip ? new Rect(u0 + uw, 0f, -uw, 1f) : new Rect(u0, 0f, uw, 1f));
+        }
+
         static Color ManColor(char ch)
         {
             switch (ch)
@@ -537,7 +590,7 @@ namespace DuskDrift
             float wheelsDone = Mathf.Min(p.wheelF, p.wheelR);
             carBy = carGy - 4f + 4f * (1f - wheelsDone) + p.dip;
             paintX = p.paint;
-            Color paint = K(0xff3b6b), paintDk = K(0xc22850), rust = K(0x8a4b2a), rustDk = K(0x5e2f1c), glass = K(0x1d1624);
+            Color paint = K(0xe8362a), paintDk = K(0xb02218), rust = K(0x8a4b2a), rustDk = K(0x5e2f1c), glass = K(0x1d1624);
 
             // shadow
             Rc(carX - 33, carGy - 1, 66, 2, new Color(0f, 0f, 0f, 0.28f));
@@ -567,7 +620,7 @@ namespace DuskDrift
             }
             // gold racing stripe, only where the paint is
             float sw = Mathf.Clamp(paintX + 31f, 0f, 62f);
-            if (sw > 0f) Rc(carX - 31, carBy - 5, sw, 2, K(0xffd166));
+            if (sw > 0f) { Rc(carX - 31, carBy - 6, sw, 1, K(0xff8a1f)); Rc(carX - 31, carBy - 5, sw, 2, K(0xffd23a)); }
             // rust patches until painted over
             DrawRust(-26, -8, 5, 3); DrawRust(-8, -7, 7, 2); DrawRust(10, -9, 4, 4); DrawRust(22, -6, 6, 3); DrawRust(-6, -17, 4, 2); DrawRust(-20, -12, 3, 2);
 
@@ -708,7 +761,11 @@ namespace DuskDrift
             Gantry(CarX + 150f - cam, tod);
             Car(CarX, cam, tod, new CarPose { buried = 0.9f });
 
-            Color skin = K(0xe0a878), hair = K(0xc9a15a), shirt = K(0x4f86b0), pants = K(0x3b3350), boot = K(0x241a1a), hat = K(0xd9b45a), dark = K(0x241a1a);
+            bool heroArt = Hero() != null;
+            // match the hero sprite: blond spiky hair, red/orange/yellow striped top, deep red trousers, pale shoes
+            Color skin = heroArt ? K(0xffb594) : K(0xe0a878), hair = heroArt ? K(0xf2e44c) : K(0xc9a15a), shirt = heroArt ? K(0xe0442c) : K(0x4f86b0);
+            Color pants = heroArt ? K(0x7a2418) : K(0x3b3350), boot = heroArt ? K(0xc8c8c8) : K(0x241a1a), hat = K(0xd9b45a), dark = K(0x241a1a);
+            Color stripeO = K(0xf08a22), stripeY = K(0xf5d63a);
             // soft shadow under him
             Rc(sx - 12, gy - 1, 26, 2, new Color(0f, 0f, 0f, 0.22f));
 
@@ -718,9 +775,10 @@ namespace DuskDrift
                 float rise = Smooth((u - 2.3f) / 0.6f);
                 float breath = u < 1.7f ? Mathf.Round(0.5f + 0.5f * Mathf.Sin(u * 3.2f)) : 0f;
                 Rc(sx + 2, gy - 3, 8, 3, pants); Rc(sx + 10, gy - 3, 3, 3, boot);
-                Rc(sx - 6, gy - 4 - Mathf.Round(rise * 2f) - breath, 9, 4 + Mathf.Round(rise * 2f), shirt);
+                Top(sx - 6, gy - 4 - Mathf.Round(rise * 2f) - breath, 9, 4 + Mathf.Round(rise * 2f), shirt, stripeO, stripeY);
                 float hy = gy - 4 - Mathf.Round(rise * 3f);
                 Rc(sx - 10, hy, 4, 4, skin); Rc(sx - 10, hy - 1, 4, 2, hair);
+                if (heroArt) { Rc(sx - 14, hy - 2, 4, 2, hair); Rc(sx - 15, hy - 4, 2, 2, hair); }       // spiky ponytail on the sand
                 if (u < 1.9f)
                 {
                     Rc(sx - 12, hy - 1, 7, 2, hat); Rc(sx - 10, hy - 3, 4, 2, hat);       // hat tipped over his face
@@ -750,9 +808,10 @@ namespace DuskDrift
                 {
                     float dy = -Mathf.Round(up * 3f);
                     Rc(sx - 1, gy - 3, 9, 3, pants); Rc(sx + 8, gy - 3, 3, 3, boot);
-                    Rc(sx - 5, gy - 9 + dy, 5, 6, shirt);
+                    Top(sx - 5, gy - 9 + dy, 5, 6, shirt, stripeO, stripeY);
                     Rc(sx - 5, gy - 13 + dy, 4, 4, skin); Rc(sx - 5, gy - 14 + dy, 4, 2, hair); Rc(sx - 6, gy - 13 + dy, 1, 3, hair);
                     Rc(sx - 2, gy - 12 + dy, 1, 1, dark);
+                    if (heroArt) { Rc(sx - 8, gy - 16 + dy, 3, 2, hair); Rc(sx - 7, gy - 19 + dy, 2, 3, hair); Rc(sx - 5, gy - 17 + dy, 1, 3, hair); }   // ponytail
                     bool stretch = u > 3.9f && u < 4.9f;
                     if (stretch)
                     {
@@ -762,7 +821,7 @@ namespace DuskDrift
                     }
                     else Rc(sx - 1, gy - 8, 5, 2, shirt);                                     // arms resting on his knees
                 }
-                else Man(Stand, sx, gy - Mathf.Round(Mathf.Sin(Mathf.Clamp01((u - 5.55f) / 0.35f) * Mathf.PI) * 2f), false, 1f);
+                else DrawMan(Stand, sx, gy - Mathf.Round(Mathf.Sin(Mathf.Clamp01((u - 5.55f) / 0.35f) * Mathf.PI) * 2f), false, 1f, 0f);
             }
 
             zm = 1f;
@@ -770,6 +829,12 @@ namespace DuskDrift
             Rc(0, 0, VW, bars, Color.black); Rc(0, VH - bars - 8f, VW, bars + 8f, Color.black);
             if (u > 0.6f && u < 3.0f)
                 Txt(Typed("Dawn in the Dusk Desert.", u - 0.6f, 24f), 14f, VH - 8f - bars + 1f, VW - 28f, 12f, capStyle, new Color(1f, 0.96f, 0.86f, Mathf.Clamp01((3.0f - u) / 0.4f)));
+        }
+
+        /// <summary>A striped top: rows of red, orange and yellow.</summary>
+        void Top(float x, float y, float w, float h, Color a, Color b, Color c)
+        {
+            for (int r = 0; r < (int)h; r++) Rc(x, y + r, w, 1, ((r / 1) % 3) == 0 ? a : (r % 3 == 1 ? b : c));
         }
 
         /// <summary>Rockets climb from the horizon and burst into glowing, falling sparks.</summary>
@@ -926,7 +991,7 @@ namespace DuskDrift
             if (t >= 24.4f && t < 28.2f)
             {
                 float lx = CarX + p.paint - cam, by = GroundY(CarX) - 4f;
-                for (int i = 0; i < 5; i++) Rc(lx + 1f + Hs(i + Mathf.Floor(t * 20f)) * 6f, by - 4f - Hs(i * 3f + Mathf.Floor(t * 20f)) * 18f, 1, 1, new Color(1f, 0.55f, 0.7f, 0.9f));
+                for (int i = 0; i < 5; i++) Rc(lx + 1f + Hs(i + Mathf.Floor(t * 20f)) * 6f, by - 4f - Hs(i * 3f + Mathf.Floor(t * 20f)) * 18f, 1, 1, new Color(1f, 0.5f, 0.2f, 0.9f));
             }
             if (t > 28.2f && t < 29.2f)
             {
@@ -955,19 +1020,22 @@ namespace DuskDrift
                 bool walking = Mathf.Abs(manX - prevManX) > 0.02f;
                 float bob = walking ? (pose == Stand ? 0f : 1f) : (pose == Work && t > 16.8f && t < 19f ? (Mathf.FloorToInt(t / 0.17f) % 2) : 0f);
                 if (hold && holdU > 0.4f && holdU < Hold - 1.2f) pose = Cheer;
-                Man(pose, Mathf.Round(manX - cam), gy + manYOff + bob, flip, Mathf.Lerp(1f, 0.55f, tod / 2f));
+                float spd = Mathf.Abs(manX - prevManX) / Mathf.Max(0.001f, Time.unscaledDeltaTime);
+                DrawMan(pose, Mathf.Round(manX - cam), gy + manYOff + (Hero() != null ? 0f : bob), flip, Mathf.Lerp(1f, 0.55f, tod / 2f), spd);
                 // a spade while digging, a wrench while building
                 if (pose == Work)
                 {
                     float sw = Mathf.FloorToInt(t / 0.17f) % 2;
-                    if (t < 19f) { Rc(manX - cam + 4f, gy - 6f + sw * 2f, 1, 7, K(0x7a5a3a)); Rc(manX - cam + 3f, gy + sw * 2f, 3, 2, K(0xaab0bc)); }
-                    else { Rc(manX - cam + 4f, gy + manYOff - 8f + sw, 3, 1, K(0xaab0bc)); Rc(manX - cam + 6f, gy + manYOff - 9f + sw, 1, 3, K(0xaab0bc)); }
+                    bool big = Hero() != null;
+                    float hx = manX - cam + (big ? 9f : 4f), hy = gy + manYOff - (big ? 17f : 0f);
+                    if (t < 19f) { Rc(hx, hy - 6f + sw * 2f + (big ? 0f : 0f), 1, big ? 18f : 7f, K(0x7a5a3a)); Rc(hx - 1f, hy + (big ? 11f : 0f) + sw * 2f, 3, 2, K(0xaab0bc)); }
+                    else { Rc(hx, hy - 8f + sw + (big ? 6f : 0f), 3, 1, K(0xaab0bc)); Rc(hx + 2f, hy - 9f + sw + (big ? 6f : 0f), 1, 3, K(0xaab0bc)); }
                 }
                 // an exclamation mark when he spots the glint
                 if (t > 8.5f && t < 10.8f)
                 {
                     float hop = Mathf.Abs(Mathf.Sin((t - 8.5f) * 10f)) * 3f * (t < 9.2f ? 1f : 0f);
-                    Rc(manX - cam - 1f, gy - 24f - hop, 2, 5, K(0xffd166)); Rc(manX - cam - 1f, gy - 18f - hop, 2, 2, K(0xffd166));
+                    float ey = gy - (Hero() != null ? 46f : 24f); Rc(manX - cam - 1f, ey - hop, 2, 5, K(0xffd166)); Rc(manX - cam - 1f, ey + 6f - hop, 2, 2, K(0xffd166));
                 }
             }
 
