@@ -19,6 +19,13 @@ o, r = frame(orig), frame(red)
 box = (5, 140, 248, 232)
 CW, CH = box[2]-box[0], box[3]-box[1]
 o, r = o.crop(box), r.crop(box)
+def unmirror(im, x0, y0, x1, y1):
+    """The number roundels got mirrored by the flip: flip each patch back so the digits read correctly."""
+    patch = im.crop((x0, y0, x1, y1)).transpose(Image.FLIP_LEFT_RIGHT)
+    im.paste(patch, (x0, y0))
+for im_ in (o, r):
+    unmirror(im_, 113, 52, 132, 70)        # door roundel
+    unmirror(im_, 88, 9, 111, 23)          # roof roundel
 # wheel centres in the 256 cell were (77,208) and (179,208) with the nose left; flipped and cropped:
 WHEELS = [(255-77-box[0], 208-box[1]), (255-179-box[0], 208-box[1])]
 RAD = 15

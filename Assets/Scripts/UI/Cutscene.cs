@@ -605,7 +605,7 @@ namespace DuskDrift
         // ---------------- the car ----------------
 
         // Everything below is relative to the car: local x from -32 to 32 (it faces right), local y up is negative from the body's bottom edge.
-        float carX, carGy, carBy, paintX;
+        float carX, carGy, carBy, paintX, carWorldX;
 
         class CarPose
         {
@@ -622,6 +622,7 @@ namespace DuskDrift
 
         void Car(float wx, float cam, float tod, CarPose p)
         {
+            carWorldX = wx;
             carX = Mathf.Round(wx - cam + (p.shake > 0f ? (Hs(Time.unscaledTime * 40f) - 0.5f) * p.shake : 0f));
             carGy = flatGround ? flatY : GroundY(wx);
             float wheelsDone = Mathf.Min(p.wheelF, p.wheelR);
@@ -725,22 +726,16 @@ namespace DuskDrift
             float low = 5.5f * (1f - wheelsDone) + p.dip;
             float x0 = Mathf.Round(carX - CarCW * CarS / 2f), y0 = Mathf.Round(carGy - CarGroundRow * CarS + low);
             float W = CarCW * CarS, H = CarCH * CarS;
-            Rc(carX - 66, carGy - 1, 132, 2, new Color(0f, 0f, 0f, 0.28f));         // shadow
 
             // rusted body, then the new paint wiped over it from the back to the front
             Tex(tex, x0, y0, W, H, CarUv(tex, CarCW, 0, CarCW, CarCH), 1f);
             float f = Mathf.Clamp01((paintX + 31f) / 62f);
             if (f > 0.001f) Tex(tex, x0, y0, Mathf.Round(W * f), H, CarUv(tex, 0, 0, CarCW * f, CarCH), 1f);
 
-            // engine bay with the hood propped open
-            if (p.hood > 0.05f)
-            {
-                Rc(carX + 22, carGy - 26, 22, 4, K(0x6b6f7a)); Rc(carX + 26, carGy - 29, 8, 3, K(0xd9602e)); Rc(carX + 38, carGy - 28, 4, 2, K(0x9aa0aa));
-                Rc(carX + 20, carGy - 23 - 12 * p.hood, 28, 2, paintX > 24f ? K(0xe8362a) : K(0x8a4b2a));
-                Rc(carX + 20, carGy - 23 - 12 * p.hood, 1, 12 * p.hood, K(0x5e2f1c));
-            }
+            // engine bay with the hood propped open: a dark bay over the hood, an engine inside, the hood plate hinged at the windscreen
+            if (p.hood > 0.03f) DrawEngineBay(p);
             // a driver in the window
-            if (p.driver) { Rc(carX + 4, carGy - 26, 5, 5, K(0xffb594)); Rc(carX + 3, carGy - 28, 7, 3, K(0xf2e44c)); }
+            if (p.driver) { Rc(carX - 1, carGy - 26, 5, 5, K(0xffb594)); Rc(carX - 2, carGy - 28, 7, 3, K(0xf2e44c)); }
 
             // wheels drop in one at a time
             DrawWheel(tex, x0 + WheelRearX * CarS, carGy - 7.5f, p.wheelR, p.spin, 1);
@@ -750,16 +745,31 @@ namespace DuskDrift
             if (p.lights > 0.01f)
             {
                 float fl = p.lights * (0.85f + 0.15f * Mathf.Sin(Time.unscaledTime * 30f));
-                float nx = carX + 60f, ny = carGy - 14f;
+                float nx = carX + 44f, ny = carGy - 15f;
                 Rc(nx - 2, ny - 1, 3, 3, Color.Lerp(K(0xfff2a8), Color.white, 0.5f));
-                Rc(carX - 61, ny, 2, 2, K(0xff2a3a));
+                Rc(carX - 45, carGy - 17f, 2, 2, K(0xff2a3a));
                 Rc(nx + 1, ny - 3, 30 * fl, 7, new Color(1f, 0.95f, 0.6f, 0.10f));
                 Rc(nx + 1, ny - 2, 48 * fl, 5, new Color(1f, 0.95f, 0.6f, 0.12f));
                 Rc(nx + 1, ny - 1, 20 * fl, 2, new Color(1f, 1f, 0.9f, 0.25f));
             }
 
+            // the car settles into the sand: a short flat pad of sand over the soles of the tyres, a soft shadow on it
+            if (!flatGround)
+            {
+                Color padCol = Pal(duneNear, tod), padLip = Color.Lerp(padCol, Color.white, 0.18f);
+                for (int x = -72; x < 72; x++)
+                {
+                    float ax = Mathf.Abs(x), wx = carWorldX + x;
+                    float blend = Smooth((ax - 56f) / 16f);
+                    float top = Mathf.Round(Mathf.Lerp(carGy - 1f, GroundY(wx), blend));
+                    Rc(carX + x, top, 1, 8, padCol);
+                    Rc(carX + x, top, 1, 1, padLip);
+                }
+                Rc(carX - 60, carGy, 120, 1, new Color(0f, 0f, 0f, 0.22f));
+            }
+
             // sand heaped over the buried part
-            if (p.buried > 0.01f)
+            if (p.buried > 0.15f)
             {
                 Color near = Pal(duneNear, tod);
                 for (int x = -68; x < 68; x += 2)
@@ -771,6 +781,33 @@ namespace DuskDrift
                     Rc(carX + x, carGy - h, 2, 1, Color.Lerp(near, Color.white, 0.18f));
                 }
             }
+        }
+
+        void DrawEngineBay(CarPose p)
+        {
+            float h = Mathf.Clamp01(p.hood);
+            // bay: the hood area (cell x 148..204, y 24..44) in car units, dark, with a chamfered nose end
+            Color bay = K(0x1a1218), steel = K(0x59606e), steelHi = K(0x8a92a2), cyl = K(0x3c414c);
+            Rc(carX + 13, carGy - 29, 24, 10, bay); Rc(carX + 37, carGy - 28, 3, 8, bay); Rc(carX + 40, carGy - 26, 2, 5, bay);
+            Rc(carX + 16, carGy - 27, 20, 6, steel);                                   // engine block
+            Rc(carX + 16, carGy - 27, 20, 1, steelHi);
+            Rc(carX + 18, carGy - 28, 4, 2, cyl); Rc(carX + 24, carGy - 28, 4, 2, cyl); Rc(carX + 30, carGy - 28, 4, 2, cyl);   // cylinder heads
+            Rc(carX + 19, carGy - 30, 8, 3, K(0xd9602e)); Rc(carX + 19, carGy - 30, 8, 1, K(0xff9a5a));                        // air intake
+            Rc(carX + 14, carGy - 21, 24, 1, K(0x9aa0aa));                              // pipe along the front of the bay
+            Rc(carX + 38, carGy - 26, 3, 4, K(0x3a5a8a)); Rc(carX + 38, carGy - 27, 1, 1, K(0xff3b3b));                       // battery
+            // the hood plate, hinged at the windscreen end and propped up
+            float a = h * 1.0f, ca = Mathf.Cos(a), sa = Mathf.Sin(a);
+            Color plate = paintX > 24f ? K(0xe8362a) : K(0x8a4b2a), under = paintX > 24f ? K(0xb02218) : K(0x5e2f1c);
+            for (int s = 0; s < 26; s++)
+            {
+                float px = 13f + s * ca, py = -29f - s * sa;
+                Rc(Mathf.Round(carX + px), Mathf.Round(carGy + py), 3, 3, plate);
+                Rc(Mathf.Round(carX + px), Mathf.Round(carGy + py + 3f), 3, 1, under);
+                if (s % 5 == 0) Rc(Mathf.Round(carX + px), Mathf.Round(carGy + py), 3, 1, Color.Lerp(plate, Color.white, 0.3f));
+            }
+            // the prop rod from the bay to the plate
+            float rx = 13f + 20f * ca, ry = -29f - 20f * sa;
+            for (int s = 0; s < 8; s++) Rc(Mathf.Round(carX + 38f + (rx - 38f) * s / 8f), Mathf.Round(carGy - 21f + (ry + 21f) * s / 8f), 1, 1, K(0xaab0bc));
         }
 
         void DrawWheel(Texture2D tex, float cx, float cy, float u, float spin, int id)
