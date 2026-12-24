@@ -3,13 +3,13 @@ Renders low, near eye-level views (pitch 7) so the tail, wing, rear window and w
   1. git clone https://github.com/kayquer/rally-cars-low-poly-3d-models.git /tmp/carpack
   2. cp -r Tools/CarBaker /tmp/cb && cd /tmp/cb && npm install three && node render.js /tmp/carpack/models /tmp/cb/out drive_jobs.json
   3. python3 -I bake_drive.py /tmp/cb/out Assets/Resources/Intro/drive.bytes
-Frames run from the side view (nose right) to a three-quarter rear view. Prints each frame's ground line and centre for Cutscene.cs."""
+Frames run from the side view (nose right) to a three-quarter rear view; the last frame is straight on from behind. Prints each frame's ground line and centre for Cutscene.cs."""
 import sys, os, colorsys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'CarBaker'))
 from pixel import smooth
 from PIL import Image
 src, out = sys.argv[1:3]
-N = 10
+N = 11
 def hsv(h, s, v): return tuple(int(round(max(0, min(1, c)) * 255)) for c in colorsys.hsv_to_rgb(h % 1, s, v))
 res = Image.new('RGBA', (256 * N, 256), (0, 0, 0, 0))
 foot, cx = [], []
