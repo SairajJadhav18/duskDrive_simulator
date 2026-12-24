@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace DuskDrift
@@ -415,7 +416,7 @@ namespace DuskDrift
         /// that doubles in speed, riser, kick dropping out), then 8 bars of drop (huge pumping chords, rolling bass,
         /// clap layers, open hats, a big doubled lead) with a crash on the drop.
         /// </summary>
-        public static float[] Music(Style st, int bars = 16)
+        public static float[] Music(Style st, int bars = 20)
         {
             float beat = 60f / st.bpm, bar = beat * 4f, six = beat / 4f;
             int n = Mathf.RoundToInt(bar * bars * Rate);
@@ -426,25 +427,32 @@ namespace DuskDrift
             var rng = new System.Random(st.seed);
             var noiseRng = new System.Random(st.seed + 1);
             float dg = st.drumGain;
-            int sect = bars / 4;             // bars per section
+            const int sect = 4;              // bars per section
 
             for (int b = 0; b < bars; b++)
             {
                 var chord = st.chords[b % st.chords.Length];
                 float t0 = b * bar;
                 float root = st.rootMidi + chord[0];
-                int section = Mathf.Min(3, b / sect);        // 0 intro, 1 build, 2 and 3 drop
-                bool drop = section >= 2;
-                int barInSection = b % sect;
+                // layout: bars 0-3 intro, 4-7 build-up, 8-11 first drop, 12-13 the slow-motion break, 14-19 second drop
+                int section = b < 4 ? 0 : b < 8 ? 1 : b < 12 ? 2 : b < 14 ? 4 : 3;
+                bool brk = section == 4;
+                bool drop = section == 2 || section == 3;
+                int barInSection = section == 3 ? b - 14 : section == 4 ? b - 12 : b % sect;
                 bool lastBar = b == bars - 1;
                 bool buildLast = section == 1 && barInSection == sect - 1;
 
                 // pads: the chord, held; thinner before the drop, full and pumping in it
-                float padAmp = section == 0 ? 0.05f : section == 1 ? 0.06f + 0.03f * barInSection / (float)sect : 0.11f;
+                float padAmp = section == 0 ? 0.05f : section == 1 ? 0.06f + 0.03f * barInSection / (float)sect : brk ? 0.10f : 0.11f;
                 for (int c = 0; c < chord.Length; c++) AddNote(pad, t0, bar * 0.98f, st.rootMidi + chord[c] + 12, padAmp * st.padGain, 1);
 
-                // bass: the pattern in the intro and build, a rolling offbeat bass in the drop
-                if (drop)
+                // bass: the pattern in the intro and build, a rolling offbeat bass in the drop, long soft notes in the break
+                if (brk)
+                {
+                    AddNote(buf, t0, bar * 0.48f, root - 12, 0.26f * st.bassGain, 0);
+                    AddNote(buf, t0 + bar * 0.5f, bar * 0.46f, root - 12 + (b % 2 == 1 ? 7 : 0), 0.22f * st.bassGain, 0);
+                }
+                else if (drop)
                 {
                     for (int i = 0; i < 16; i++)
                     {
@@ -478,13 +486,13 @@ namespace DuskDrift
                 }
 
                 // off-beat chord stabs: always, but louder in the drop
-                float stab = drop ? 0.05f : 0.03f;
+                float stab = brk ? 0.0f : (drop ? 0.05f : 0.03f);
                 for (int q = 0; q < 4; q++)
                     for (int c = 0; c < chord.Length; c++)
                         AddNote(buf, t0 + q * beat + beat * 0.5f, beat * 0.2f, st.rootMidi + chord[c] + 24, stab * st.padGain, 4);
 
                 // jazz colour: a swung electric-piano comp on the chord's 7ths and 9ths
-                float epAmp = drop ? 0.055f : 0.035f;
+                float epAmp = brk ? 0.08f : (drop ? 0.055f : 0.035f);
                 foreach (int p in new[] { 0, 6, 10, 14 })
                     for (int c = 0; c < chord.Length; c++)
                         AddNote(buf, Swung(t0, p, beat), beat * 0.6f, st.rootMidi + chord[c] + 24 - (c > 2 ? 12 : 0), epAmp * st.padGain, 6);
@@ -499,7 +507,7 @@ namespace DuskDrift
                         AddNote(buf, t0 + i * six, six * 0.85f, st.rootMidi + chord[ci] + 24 + (i >= 8 && i % 4 == 0 ? 12 : 0), 0.05f * st.leadGain, 2);
                     }
                 }
-                else if (drop)
+                else if (drop || brk)
                 {
                     // the sax riff: two bars of line; the second drop doubles it an octave up and ends the phrase differently
                     int half = barInSection % 2;
@@ -507,7 +515,7 @@ namespace DuskDrift
                     {
                         if (r[0] / 16 != half) continue;
                         float m = RiffNote(st, r[1]) + (section == 3 && r[0] >= 28 ? 5 : 0);
-                        AddNote(buf, Swung(t0, r[0] % 16, beat), r[2] * six * 0.92f, m, 0.10f * st.leadGain, 5);
+                        AddNote(buf, Swung(t0, r[0] % 16, beat), r[2] * six * 0.92f, m, (brk ? 0.085f : 0.10f) * st.leadGain, 5);
                         AddNote(buf, Swung(t0, r[0] % 16, beat), r[2] * six * 0.92f, m + 12, section == 3 ? 0.05f * st.leadGain : 0.025f * st.leadGain, 3);
                     }
                     if (section == 3)       // second drop: a fast arpeggio shimmering above
@@ -524,7 +532,7 @@ namespace DuskDrift
                     float tt = t0 + i * six;
                     bool beatStep = i % 4 == 0;
                     float kickAmp = section == 0 ? 0.42f : (section == 1 ? 0.48f : (beatStep ? 0.62f : 0.5f));
-                    bool kick = st.drums != 0 && (beatStep || (drop && KickAt(st, b, i)));
+                    bool kick = st.drums != 0 && (brk ? (b == 12 && i == 0) : (beatStep || (drop && KickAt(st, b, i))));
                     if (buildLast && i >= 12) kick = false;          // the gap just before the drop
                     if (fill8 && i >= 12) kick = false;
                     if (kick) { AddKick(buf, tt, kickAmp * dg); MarkDuck(duck, tt, beat); }
@@ -566,6 +574,9 @@ namespace DuskDrift
                     float[] toms = { 230f, 190f, 150f, 110f };
                     for (int i = 0; i < 4; i++) AddTom(buf, t0 + (12 + i) * six, toms[i], (0.3f + 0.05f * i) * dg);
                 }
+                if (brk && b == 13)
+                    // snare roll in the second break bar: when the tape speeds back up it rushes into the drop by itself
+                    for (int i = 6; i < 16; i++) AddNoiseHit(buf, t0 + i * six, 0.09f, (0.08f + 0.22f * (i - 6) / 10f) * dg, 0.5f, noiseRng);
                 if (fill8)
                     for (int i = 8; i < 16; i++) AddNoiseHit(buf, t0 + i * six, 0.08f, (0.1f + 0.22f * (i - 8) / 8f) * dg, 0.5f, noiseRng);
                 if (section == 1)
@@ -593,8 +604,45 @@ namespace DuskDrift
             var echoed = new float[n];
             for (int i = 0; i < n; i++) echoed[i] = mix[i] + 0.2f * mix[(i - delay + n) % n];
             for (int i = 0; i < n; i++) echoed[i] = (float)Math.Tanh(echoed[i] * 1.7f) * 0.85f;
-            return echoed;
+            return bars >= 20 ? SlowMo(echoed, Mathf.RoundToInt(12 * bar * Rate), Mathf.RoundToInt(2 * bar * Rate)) : echoed;
         }
+
+        /// <summary>
+        /// The slow-motion twist: replaces src[start, start+len) with the same audio played like a tape machine winding down
+        /// (pitch and tempo fall together to well under half speed), holding there dreamily with the highs rolled off, then
+        /// winding back up to full speed exactly as the next section begins. No sweeps or noise are added: it is pure
+        /// time-stretching of the music, so it stays smooth.
+        /// </summary>
+        static float[] SlowMo(float[] src, int start, int len)
+        {
+            var warped = new List<float>(len * 3);
+            double pos = 0;
+            float lp = 0f;
+            long outIndex = 0;
+            while (pos < len - 1)
+            {
+                float p = (float)(pos / len);
+                float r;
+                if (p < 0.3f) r = Mathf.Lerp(1f, 0.4f, Ease(p / 0.3f));
+                else if (p < 0.68f) r = 0.4f * (1f + 0.025f * Mathf.Sin(outIndex / (float)Rate * 6.2831853f * 0.7f));   // gentle tape wobble
+                else r = Mathf.Lerp(0.4f, 1f, Ease((p - 0.68f) / 0.32f));
+                int i0 = (int)pos;
+                float fr = (float)(pos - i0);
+                float x = src[start + i0] * (1f - fr) + src[Mathf.Min(start + i0 + 1, src.Length - 1)] * fr;
+                float k = Mathf.Lerp(0.16f, 1f, Mathf.Clamp01((r - 0.4f) / 0.6f));      // dreamier (duller) the slower it gets
+                lp += (x - lp) * k;
+                warped.Add(lp);
+                pos += r;
+                outIndex++;
+            }
+            var o = new float[src.Length - len + warped.Count];
+            Array.Copy(src, 0, o, 0, start);
+            for (int i = 0; i < warped.Count; i++) o[start + i] = warped[i];
+            Array.Copy(src, start + len, o, start + warped.Count, src.Length - start - len);
+            return o;
+        }
+
+        static float Ease(float u) { u = Mathf.Clamp01(u); return u * u * (3f - 2f * u); }
 
         /// <summary>Dip the pad gain right after a kick and let it swell back: the classic pumping feel.</summary>
         static void MarkDuck(float[] duck, float startSec, float spanSec)

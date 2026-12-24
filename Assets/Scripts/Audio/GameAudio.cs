@@ -90,7 +90,7 @@ namespace DuskDrift
         /// <summary>Builds the music and effects over the first few frames so start-up stays smooth.</summary>
         IEnumerator Pregenerate()
         {
-            // The tunes are long (16 bars each), so the maths runs on a worker thread; only the clip creation happens here.
+            // The tunes are long (about 40 seconds each), so the maths runs on a worker thread; only the clip creation happens here.
             var ids = new[] { MusicId.Menu, MusicId.Beach, MusicId.Dunes, MusicId.Castle };
             var styles = new[] { Synth.MenuStyle, Synth.BeachStyle, Synth.DunesStyle, Synth.CastleStyle };
             for (int i = 0; i < ids.Length; i++)
@@ -98,7 +98,7 @@ namespace DuskDrift
                 int k = i;
                 System.Threading.ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    var d = Synth.Music(styles[k], 16);
+                    var d = Synth.Music(styles[k]);
                     lock (musicData) { musicData[ids[k]] = d; }
                 });
             }
