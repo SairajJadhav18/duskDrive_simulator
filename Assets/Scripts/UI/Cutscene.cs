@@ -100,7 +100,7 @@ namespace DuskDrift
 
             if (mode == Mode.None) return;
             prevT = t;
-            t += dt;
+            t += mode == Mode.Intro ? Mathf.Min(dt, 0.05f) : dt;            // one slow frame must not make the picture jump
 
             if (mode == Mode.Intro) IntroSounds();
 
@@ -176,10 +176,20 @@ namespace DuskDrift
         // camera zoom about a screen point (zfx, zfy): everything drawn through Rc is scaled, text and overlays reset it to 1
         float zm = 1f, zfx, zfy;
 
+        // Things that glide (the car as it turns and drives, and its lights and smoke) are drawn at their exact position:
+        // rounding a slowly moving sprite to whole screen pixels makes its edges hop one after the other, which reads as jitter.
+        bool soft; float texA = 1f;
+
         void Rc(float x, float y, float w, float h, Color c)
         {
             if (c.a <= 0.003f || w <= 0f || h <= 0f) return;
             if (zm != 1f) { x = (x - zfx) * zm + zfx; y = (y - zfy) * zm + zfy; w *= zm; h *= zm; }
+            if (soft)
+            {
+                GUI.color = c;
+                GUI.DrawTexture(new Rect(ox + x * sc, oy + y * sc, Mathf.Max(1f, w * sc), Mathf.Max(1f, h * sc)), Texture2D.whiteTexture);
+                return;
+            }
             float x0 = Mathf.Round(ox + x * sc), y0 = Mathf.Round(oy + y * sc);
             float x1 = Mathf.Round(ox + (x + w) * sc), y1 = Mathf.Round(oy + (y + h) * sc);
             if (x1 <= x0) x1 = x0 + 1f;
@@ -983,8 +993,9 @@ namespace DuskDrift
         {
             if (zm != 1f) { x = (x - zfx) * zm + zfx; y = (y - zfy) * zm + zfy; w *= zm; h *= zm; }
             float x0 = Mathf.Round(ox + x * sc), y0 = Mathf.Round(oy + y * sc);
-            var r = new Rect(x0, y0, Mathf.Round(ox + (x + w) * sc) - x0, Mathf.Round(oy + (y + h) * sc) - y0);
-            GUI.color = new Color(shade, shade, shade, 1f);
+            var r = soft ? new Rect(ox + x * sc, oy + y * sc, w * sc, h * sc)
+                         : new Rect(x0, y0, Mathf.Round(ox + (x + w) * sc) - x0, Mathf.Round(oy + (y + h) * sc) - y0);
+            GUI.color = new Color(shade, shade, shade, texA);
             GUI.DrawTextureWithTexCoords(r, tex, uv);
         }
 
@@ -1073,13 +1084,13 @@ namespace DuskDrift
             public float dip;                  // body squash after a wheel lands
             public float spin;                 // wheel rotation
             public bool driver;
-            public float shake;
+            public float idle;                                    // 0..1: the engine is running, the body breathes on its springs
         }
 
         void Car(float wx, float cam, float tod, CarPose p)
         {
             carWorldX = wx;
-            carX = wx - cam + (p.shake > 0f ? (Hs(Time.unscaledTime * 40f) - 0.5f) * p.shake : 0f);
+            carX = wx - cam;                                    // parked means parked: it never moves sideways
             carGy = flatGround ? flatY : GroundYf(wx);
             float wheelsDone = Mathf.Min(p.wheelF, p.wheelR);
             carBy = carGy - 4f + 4f * (1f - wheelsDone) + p.dip;
@@ -1180,14 +1191,14 @@ namespace DuskDrift
         {
             float wheelsDone = Mathf.Min(p.wheelF, p.wheelR);
             float groundY = carGy; carGy += 3f;            // the tyres sink slightly into the sand
-            float low = 5.5f * (1f - wheelsDone) + p.dip;
+            float low = 5.5f * (1f - wheelsDone) + p.dip, idleY = p.idle * 0.3f * Mathf.Sin(Time.unscaledTime * 14f);
             float x0 = carX - CarCW * CarS / 2f, y0 = carGy - CarGroundRow * CarS + low;      // not rounded: body and wheels share one position, Tex snaps both to screen pixels
             float W = CarCW * CarS, H = CarCH * CarS;
 
             // rusted body, then the new paint wiped over it from the back to the front
-            Tex(tex, x0, y0, W, H, CarUv(tex, CarCW, 0, CarCW, CarCH), 1f);
+            Tex(tex, x0, y0 + idleY, W, H, CarUv(tex, CarCW, 0, CarCW, CarCH), 1f);
             float f = Mathf.Clamp01((paintX + 31f) / 62f);
-            if (f > 0.001f) Tex(tex, x0, y0, W * f, H, CarUv(tex, 0, 0, CarCW * f, CarCH), 1f);
+            if (f > 0.001f) Tex(tex, x0, y0 + idleY, W * f, H, CarUv(tex, 0, 0, CarCW * f, CarCH), 1f);
 
             // engine bay with the hood propped open: a dark bay over the hood, an engine inside, the hood plate hinged at the windscreen
             if (p.hood > 0.03f) DrawEngineBay(p);
@@ -1195,7 +1206,7 @@ namespace DuskDrift
             if (p.driver) { Rc(carX - 1, carGy - 26, 5, 5, K(0xffb594)); Rc(carX - 2, carGy - 28, 7, 3, K(0xf2e44c)); }
 
             // wheels drop in one at a time
-            // (the wheels hang off the body's own position, so they follow its sag, dip and shake exactly)
+            // (the wheels hang off the body's own position, so they follow its sag and dip exactly; only the body idles)
             DrawWheel(tex, x0 + WheelRearX * CarS, y0 + WheelY * CarS, p.wheelR, p.spin, 1);
             DrawWheel(tex, x0 + WheelFrontX * CarS, y0 + WheelY * CarS, p.wheelF, p.spin, 0);
 
@@ -1444,6 +1455,21 @@ namespace DuskDrift
             return 3.4f + (ur - 10.4f) * (6.6f - 3.4f) / (Pro - 10.4f);
         }
 
+        /// <summary>Everything the later scenes need is made during the wake-up, one thing at a time, so no scene has to stop and build its pictures when it begins (that was a hitch right as the car turned).</summary>
+        int preload;
+        void Preload(float ur)
+        {
+            if (Event.current.type != EventType.Repaint || ur < 1.2f + preload * 0.25f) return;
+            switch (preload++)
+            {
+                case 0: DriveTexture(); break;
+                case 1: CarTexture(); break;
+                case 2: if (crowdTex == null) BuildCrowd(); break;
+                case 3: if (bowlTex == null) BuildBowl(); break;
+                case 4: if (farTex == null) BuildArena(); break;
+            }
+        }
+
         void DrawWake(float ur)
         {
             const float cam = -90f;
@@ -1457,6 +1483,7 @@ namespace DuskDrift
                 return;
             }
             if (bakeDoneU < 0f) bakeDoneU = ur;
+            Preload(ur);
             float tod = Mathf.Lerp(-0.14f, 0f, ur / Pro);
             float sx = 90f, gy = GroundY(0f);
 
@@ -1642,8 +1669,7 @@ namespace DuskDrift
             }
             float carWx = CarX;
             if (t > 30.8f) p.driver = true;
-            if (t > 28.7f && t < 31.0f) p.shake = 0.7f;                      // the engine fires up and rattles
-            if (t > 31.0f && t < 32.2f) p.shake = 2f;
+            if (t > 31.0f) p.idle = Smooth((t - 31.0f) / 0.3f) * (1f - Smooth((t - 31.8f) / 0.2f));      // once he is in and turns the key, a slow idle
             if (t >= 32f) cam = StageCam;
 
             // stage positions for the man during the montage
@@ -1678,7 +1704,7 @@ namespace DuskDrift
             float gy0 = GroundY(CarX);
             float gGx = VPx + ((CarX - StageCam) - VPx) * GateK, gGy = VPy + (gy0 - VPy) * GateK;
             bool driving = t >= 32f;
-            float dTau = Mathf.Max(0f, t - 32.9f), dK = 1f / (1f + 0.4f * dTau * dTau);
+            float dK = DriveK(t);
             startLit = t >= 31.9f ? Mathf.Clamp((int)((t - 31.9f) / 0.2f) + 1, 0, 5) : 0; startGreen = t >= 32.95f;
             cheer = t >= 32.6f ? Mathf.Max(0.3f, Smooth((t - 32.6f) / 0.8f)) : (hold ? 0.35f : 0.3f);
             bool carFirst = driving && dK < GateK * 0.93f;                           // once he is through the opening the gate stands in front of him
@@ -1701,8 +1727,8 @@ namespace DuskDrift
                     Rc(gx - 3, gy, 7, 1, w); Rc(gx, gy - 3, 1, 7, w); Rc(gx - 1, gy - 1, 3, 3, Color.white);
                 }
             }
-            if (!driving) Car(carWx, cam, tod, p);
-            else { zm = pushZ; zfx = VPx; zfy = VPy; DriveDust(tod, gy0); DriveCar(tod, gy0); }     // the dust is kicked up behind the car, not over it
+            if (t < 32.12f) Car(carWx, cam, tod, p);                                  // the turning sprite fades in over the parked one, so there is no cut
+            if (driving) { zm = pushZ; zfx = VPx; zfy = VPy; DriveDust(tod, gy0); DriveCar(tod, gy0); }     // the dust is kicked up behind the car, not over it
             if (appear > 0.01f && carFirst) { zm = pushZ; zfx = VPx; zfy = VPy; GateAt(gGx, gGy, tod, gLit, appear); }
             zm = 1f;
 
@@ -1893,9 +1919,38 @@ namespace DuskDrift
                 }
         }
 
-        const float DriveS = 0.5f;
-        static readonly float[] driveFoot = { 209, 211, 212, 212, 212, 212, 212, 212, 212, 212, 211 };
-        static readonly float[] driveCx = { 119, 119, 118, 118, 119, 121, 122, 123, 124, 125, 128 };
+        // The turning car: 49 frames in a 7x7 grid of 256 px cells, 43 px to the metre. Yaw 90 is side-on with the nose to the right, 0 is straight on from behind.
+        // Frames 0-28 go from 90 to 20 in steps of 2.5 degrees, 28-48 from 20 to 0 a degree at a time. The car's centre on the ground is at the same pixel in every frame,
+        // so nothing hops when the frame changes, and two neighbouring frames are blended for the angles in between.
+        const float DriveS = 0.5f, DrivePx = 256f / 6f, PivX = 128f, PivY = 204.8f;
+        const int DriveCols = 7, DriveFrames = 49;
+
+        static float DriveFrame(float yaw) => yaw >= 20f ? (90f - Mathf.Min(yaw, 90f)) / 2.5f : 28f + (20f - Mathf.Max(yaw, 0f));
+
+        /// <summary>Draws the racecar with its ground centre at (px, py), at scale S, turned to yaw.</summary>
+        void DriveSprite(float px, float py, float S, float yaw, float shade, float alpha = 1f)
+        {
+            var tex = DriveTexture();
+            if (tex == null) return;
+            float ff = DriveFrame(yaw); int f0 = Mathf.Min(DriveFrames - 1, (int)ff); float mix = ff - f0;
+            for (int i = 0; i < 2; i++)
+            {
+                int f = Mathf.Min(DriveFrames - 1, f0 + i);
+                if (i == 1 && mix < 0.02f) break;
+                texA = alpha * (i == 0 ? 1f : mix);
+                Tex(tex, px - PivX * S, py - PivY * S, 256f * S, 256f * S, new Rect((f % DriveCols) / (float)DriveCols, 1f - (f / DriveCols + 1) / (float)DriveCols, 1f / DriveCols, 1f / DriveCols), shade);
+            }
+            texA = 1f;
+        }
+
+        /// <summary>Where a point on the car (metres: x to its left, y up, z forward from its centre on the ground) lands on screen for the pose DriveSprite draws.</summary>
+        static Vector2 OnCar(float px, float py, float S, float yaw, float x, float y, float z)
+        {
+            float a = yaw * Mathf.Deg2Rad, sa = Mathf.Sin(a), ca = Mathf.Cos(a);
+            float right = -x * ca + z * sa, away = x * sa + z * ca;
+            return new Vector2(px + right * DrivePx * S, py - (y * 0.9925f + away * 0.1219f) * DrivePx * S);      // the sprites look down 7 degrees
+        }
+
         Texture2D driveTex; bool driveTried;
 
         Texture2D DriveTexture()
@@ -1917,61 +1972,47 @@ namespace DuskDrift
             px = VPx + ((CarX - StageCam) - VPx) * k; py = VPy + (gy0 - VPy) * k;
         }
 
+        static float DriveTau(float t) => Mathf.Max(0f, t - 32.45f);
+        static float DriveK(float t) { float tau = DriveTau(t); return 1f / (1f + 0.33f * tau * tau); }      // he pulls away as the turn finishes
+
         void DriveCar(float tod, float gy0)
         {
-            var tex = DriveTexture();
-            float tt = t - 32f;
-            float turn = Smooth(tt / 0.9f);
-            int f = turn > 0.97f ? 10 : Mathf.Clamp(Mathf.RoundToInt(turn * 9f), 0, 9);      // the last frame is the straight rear view
-            float tau = Mathf.Max(0f, t - 32.9f), k = 1f / (1f + 0.4f * tau * tau);
+            float turn = Smooth((t - 32f) / 1.15f);
+            float tau = DriveTau(t), k = DriveK(t);
             float px, py; DrivePoint(k, gy0, out px, out py);
-            float shade = Mathf.Lerp(1f, 0.55f, tod / 2f);
+            float yaw = Mathf.Lerp(90f, 15f * k, turn);                                      // on the road we keep seeing a little of his right side, less and less as he gets away
             float dShade = 1f - 0.88f * Smooth((0.34f - k) / 0.12f);                          // it rolls into the dark tunnel
-            float sh = Mathf.Lerp(1f, 0.6f, turn) * dShade;
-            Rc(px - 58f * k * sh, py - 1f * k, 116f * k * sh, Mathf.Max(1f, 3f * k), new Color(0f, 0f, 0f, 0.28f));
-            if (tex == null) return;
             float S = DriveS * k;
-            float jolt = tau > 0f ? Mathf.Sin(t * 30f) * 0.4f * k : 0f;
-            Tex(tex, px - driveCx[f] * S, py - driveFoot[f] * S + 1.5f * k + jolt, 256f * S, 256f * S, new Rect(f / 11f, 0f, 1f / 11f, 1f), dShade);
-            if (f == 10 && dShade > 0.3f && S > 0.3f) RearFx(10, px, py + 1.5f * k + jolt, S, 0.85f, dShade, false);
+            px += SideDX * (1f - turn);                                                       // starts exactly where the parked car stood
+            soft = true;
+            float wid = (4.6f * Mathf.Sin(yaw * Mathf.Deg2Rad) + 1.8f * Mathf.Cos(yaw * Mathf.Deg2Rad)) * DrivePx * S;
+            Rc(px - wid / 2f, py - 1f * k, wid, Mathf.Max(1f, 3f * k), new Color(0f, 0f, 0f, 0.28f * dShade));
+            float bob = tau > 0f ? Mathf.Sin(tau * 7f) * 0.35f * k * Mathf.Exp(-tau * 0.7f) : 0f;   // one soft heave of the springs as he pulls away
+            float y = py + SideDY * k + bob;
+            DriveSprite(px, y, S, yaw, dShade, Smooth((t - 32f) / 0.12f));
+            if (dShade > 0.3f) RearFx(px, y, S, yaw, 0.85f, Smooth((turn - 0.6f) / 0.4f) * dShade);
+            soft = false;
         }
 
+        const float SideDX = 0f, SideDY = 0f;
+
         /// <summary>
-        /// Brings the car's tail to life: the LED strip glows and brakes, the twin exhausts crackle with little flames and puff smoke.
-        /// (ox, oy) is where the sprite's ground-centre lands on screen, S the sprite scale. rev 0..1 is how hard it is revving.
+        /// Brings the car's tail to life: the lamps glow, the twin exhausts crackle with little flames and puff smoke.
+        /// The pose is the one given to DriveSprite. rev 0..1 is how hard it is revving.
         /// </summary>
-        void RearFx(int f, float px, float py, float S, float rev, float fade, bool tyres = true)
+        void RearFx(float px, float py, float S, float yaw, float rev, float fade)
         {
             float T = Time.unscaledTime;
-            float x(float sx) => px + (sx - driveCx[f]) * S;
-            float y(float sy) => py + (sy - driveFoot[f]) * S;
             float u = Mathf.Max(S, 0.08f);
-            // rear tyres: a lit rubber block with ribbed tread rolling down it and a bright shoulder, so the wheels read and visibly spin
-            float spin = T * (14f + 30f * rev);
-            for (int side = 0; tyres && side < 2; side++)
-            {
-                float tx = side == 0 ? 87f : 157f, tw = 12f;
-                for (int r = 0; r < 15; r++)
-                {
-                    float inset = (r == 0 || r == 14) ? 1.5f : (r == 1 || r == 13 ? 0.6f : 0f);
-                    bool rib = ((int)Mathf.Floor(r * 0.5f + spin) & 1) == 0;
-                    Color c = rib ? new Color(0.30f, 0.29f, 0.35f, 1f) : new Color(0.10f, 0.10f, 0.13f, 1f);
-                    float ty = y(197f + r);
-                    Rc(x(tx + inset), ty, (tw - 2f * inset) * S, Mathf.Max(1f, S + 0.6f), A(c, fade));
-                    // outer shoulder highlight and inner shade
-                    float ox = side == 0 ? tx + inset : tx + tw - inset - 1.5f;
-                    Rc(x(ox), ty, 1.5f * S, Mathf.Max(1f, S + 0.6f), new Color(0.42f, 0.41f, 0.48f, 0.9f * fade));
-                }
-            }
-            // tail strip and corner lamps: always lit, pulsing brighter when it brakes or revs
-            float glow = (0.6f + 0.25f * Mathf.Sin(T * 7f)) * (0.5f + 0.5f * rev) * fade;
-            Rc(x(98f), y(178f), 60f * S, Mathf.Max(1f, 2f * S * 2f), new Color(1f, 0.1f, 0.08f, 0.9f * fade));
-            Rc(x(93f), y(173f), 70f * S, Mathf.Max(2f, 12f * S), new Color(1f, 0.1f, 0.1f, 0.14f * glow));              // halo
-            Rc(x(125f), y(193f), 6f * S, Mathf.Max(1f, 3f * S), new Color(1f, 0.15f, 0.1f, 0.9f * fade));             // fog lamp
+            float glow = (0.75f + 0.25f * Mathf.Sin(T * 5f)) * (0.5f + 0.5f * rev) * fade;
+            Vector2 a = OnCar(px, py, S, yaw, 0.7f, 0.76f, -2.18f), b = OnCar(px, py, S, yaw, -0.7f, 0.76f, -2.18f);
+            float x0 = Mathf.Min(a.x, b.x), wd = Mathf.Abs(a.x - b.x), my = (a.y + b.y) / 2f;
+            for (int i = 1; i <= 3; i++) Rc(x0 - i * 2f * S, my - i * 3f * S, wd + i * 4f * S, i * 6f * S, new Color(1f, 0.1f, 0.1f, 0.07f * glow));      // the tail strip's halo
             // exhaust: a flame pops out of one pipe then the other; the harder it revs the bigger and quicker
             for (int side = 0; side < 2; side++)
             {
-                float cx = x(side == 0 ? 111f : 145f), cy = y(199f);
+                Vector2 e = OnCar(px, py, S, yaw, side == 0 ? 0.4f : -0.4f, 0.3f, -2.48f);
+                float cx = e.x, cy = e.y;
                 float rate = 5f + 7f * rev;
                 float cyc = T * rate + side * 0.5f, id = Mathf.Floor(cyc), age = cyc - id;
                 float h = Hs(id * 3.3f + side * 7.7f);
@@ -2000,8 +2041,8 @@ namespace DuskDrift
             for (int i = 0; i < 18; i++)
             {
                 float age = i * 0.07f, tt = t - age;
-                if (tt < 32.6f) break;
-                float tau = Mathf.Max(0f, tt - 32.9f), k = 1f / (1f + 0.4f * tau * tau);
+                if (tt < 32.3f) break;
+                float k = DriveK(tt);
                 float px, py; DrivePoint(k, gy0, out px, out py);
                 float f = age / 1.3f, sz = (3f + f * 9f) * (0.4f + 0.6f * k);
                 Rc(px - sz / 2f + Hs(i * 3.1f) * 3f * k, py - 2f * k - f * 8f * k - sz / 2f, sz, sz, A(d, 0.5f * (1f - f)));
@@ -2614,20 +2655,16 @@ namespace DuskDrift
                 }
             // the car rolls up to the line: straight rear view, growing smaller as it settles
             {
-                var tex = DriveTexture();
                 float u = Smooth(tt / 2.1f);
                 float y = Mathf.Lerp(176f, 142f, u), S = DriveS * Mathf.Lerp(1.55f, 0.95f, u);
                 float rev = 0.3f + 0.7f * Smooth((tt - 1.7f) / 0.7f);            // it blips the throttle as it settles on the line
-                Rc(p0 - 56f * S, y - 1f, 112f * S, Mathf.Max(2f, 4f * S), new Color(0f, 0f, 0f, 0.35f));
-                if (tex != null)
-                {
-                    int f = 10;
-                    float shake = Mathf.Sin(T * 41f) * 0.3f * rev * S * 2f;                 // the engine shudders through the body
-                    float bob = Mathf.Sin(T * 5.5f) * 0.25f * S * 2f - rev * 0.6f * S * 2f; // and it squats on its springs as the revs rise
-                    float gy = y + 1.5f * S + bob;
-                    Tex(tex, p0 - driveCx[f] * S + shake, gy - driveFoot[f] * S, 256f * S, 256f * S, new Rect(f / 11f, 0f, 1f / 11f, 1f), 1f);
-                    RearFx(f, p0 + shake, gy, S, rev, 1f);
-                }
+                soft = true;
+                Rc(p0 - 42f * S, y - 1f, 84f * S, Mathf.Max(2f, 4f * S), new Color(0f, 0f, 0f, 0.35f));
+                float bob = Mathf.Sin(T * 9f) * 0.3f * rev * S - rev * 0.9f * S;      // the body breathes on its springs and squats as the revs rise; it never moves sideways
+                float gy = y - 3f * S + bob;
+                DriveSprite(p0, gy, S, 0f, 1f);
+                RearFx(p0, gy, S, 0f, rev, 1f);
+                soft = false;
             }
             // flashes and confetti over everything
             for (int i = 0; i < 30; i++)

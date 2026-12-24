@@ -24,10 +24,11 @@ GARAGE_YAWS = list(range(0, 360, 5))
 GARAGE_PX, GARAGE_METERS, GARAGE_ANCHOR, GARAGE_PITCH = 320, 6.0, 0.3, 30
 GARAGE_COLS = 12
 
+# After baking, run Tools/Recolor/recolor_racecar.py on the redemoinho race sheet (its blue rims become silver, its white paint red).
 # id -> (role, display colour for name tags and the minimap)
 # Player cars get our own wheels (see index.html buildWheel): sport rims on racecars, off-road on buggies and trucks.
 WHEELS = {
-    'rally_coupe_redemoinho': ('sport', '#D8DCE4'), 'rally_coupe_basalto': ('sport', '#F28C28'), 'rally_hatchback_vendaval': ('sport', '#2FA35A'),
+    'rally_coupe_redemoinho': ('sport', '#2040FF'), 'rally_coupe_basalto': ('sport', '#F28C28'), 'rally_hatchback_vendaval': ('sport', '#2FA35A'),
     'rally_convertible_atoleiro': ('offroad', '#E8E8E8'), 'rally_convertible_procela': ('offroad', '#2B2B2B'), 'rally_convertible_fornalha': ('offroad', '#F2C14E'),
     'rally_pickup_jararaca': ('offroad', '#E07B22'), 'rally_pickup_tabuleiro': ('offroad', '#E07B22'), 'rally_pickup_grota': ('offroad', '#D8DCE4'),
 }
