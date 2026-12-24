@@ -422,6 +422,7 @@ namespace DuskDrift
             int n = Mathf.RoundToInt(bar * bars * Rate);
             var buf = new float[n];          // everything except the pads
             var pad = new float[n];
+            var lead = new float[n];         // sax and electric piano: the notes that get reverb
             var duck = new float[n];         // 0..1 gain for the pads, dipping on each kick
             for (int i = 0; i < n; i++) duck[i] = 1f;
             var rng = new System.Random(st.seed);
@@ -495,7 +496,7 @@ namespace DuskDrift
                 float epAmp = brk ? 0.08f : (drop ? 0.055f : 0.035f);
                 foreach (int p in new[] { 0, 6, 10, 14 })
                     for (int c = 0; c < chord.Length; c++)
-                        AddNote(buf, Swung(t0, p, beat), beat * 0.6f, st.rootMidi + chord[c] + 24 - (c > 2 ? 12 : 0), epAmp * st.padGain, 6);
+                        AddNote(lead, Swung(t0, p, beat), beat * 0.6f, st.rootMidi + chord[c] + 24 - (c > 2 ? 12 : 0), epAmp * st.padGain, 6);
 
                 // lead: an arpeggio through the intro, silent in the build (the riser takes over), a big hook in the drop
                 if (section == 0)
@@ -515,8 +516,8 @@ namespace DuskDrift
                     {
                         if (r[0] / 16 != half) continue;
                         float m = RiffNote(st, r[1]) + (section == 3 && r[0] >= 28 ? 5 : 0);
-                        AddNote(buf, Swung(t0, r[0] % 16, beat), r[2] * six * 0.92f, m, (brk ? 0.085f : 0.10f) * st.leadGain, 5);
-                        AddNote(buf, Swung(t0, r[0] % 16, beat), r[2] * six * 0.92f, m + 12, section == 3 ? 0.05f * st.leadGain : 0.025f * st.leadGain, 3);
+                        AddNote(lead, Swung(t0, r[0] % 16, beat), r[2] * six * 0.92f, m, (brk ? 0.085f : 0.10f) * st.leadGain, 5);
+                        AddNote(lead, Swung(t0, r[0] % 16, beat), r[2] * six * 0.92f, m + 12, section == 3 ? 0.05f * st.leadGain : 0.025f * st.leadGain, 3);
                     }
                     if (section == 3)       // second drop: a fast arpeggio shimmering above
                         for (int i = 0; i < 16; i++)
@@ -597,7 +598,32 @@ namespace DuskDrift
             }
 
             var mix = new float[n];
-            for (int i = 0; i < n; i++) mix[i] = buf[i] + pad[i] * duck[i];
+            for (int i = 0; i < n; i++) mix[i] = buf[i] + pad[i] * duck[i] + lead[i];
+
+            // reverb: a light room on the sax, piano and chords all the way through (its tail wraps over the loop point), and a
+            // big hall in the slow-motion break that is cut as the second drop hits. Kick, bass, claps and hats stay dry.
+            var send = new float[n];
+            var breakSend = new float[n];
+            int bk0 = bars >= 20 ? Mathf.RoundToInt(12 * bar * Rate) : n, bk1 = bars >= 20 ? Mathf.RoundToInt(14 * bar * Rate) : n;
+            for (int i = 0; i < n; i++)
+            {
+                float x = lead[i] + pad[i] * duck[i] * 0.45f;
+                if (i >= bk0 && i < bk1) breakSend[i] = x * 0.75f;
+                else send[i] = x * 0.22f;
+            }
+            var room = Reverb(send, 0.80f, true);
+            for (int i = 0; i < n; i++) mix[i] += room[i];
+            if (bars >= 20)
+            {
+                var hall = Reverb(breakSend, 0.90f, false);
+                int fade = Mathf.RoundToInt(0.22f * Rate);
+                for (int i = bk1; i < n; i++)
+                {
+                    float g = 1f - Mathf.Clamp01((i - bk1) / (float)fade);   // the tail clears as the drop hits
+                    mix[i] += hall[i] * g * g;
+                }
+                for (int i = 0; i < bk1; i++) mix[i] += hall[i];
+            }
 
             // a short bright echo, wrapped so the loop tail meets the head, then a soft limiter
             int delay = Mathf.RoundToInt(beat * 0.75f * Rate);
@@ -639,6 +665,52 @@ namespace DuskDrift
             Array.Copy(src, 0, o, 0, start);
             for (int i = 0; i < warped.Count; i++) o[start + i] = warped[i];
             Array.Copy(src, start + len, o, start + warped.Count, src.Length - start - len);
+            return o;
+        }
+
+        /// <summary>
+        /// A small Freeverb-style reverb: four damped comb filters into two all-passes. Mono in, mono out (wet only).
+        /// With wrap the input is run through twice and the second pass kept, so the tail carries over the loop point.
+        /// </summary>
+        static float[] Reverb(float[] input, float feedback, bool wrap)
+        {
+            int n = input.Length;
+            int[] combLen = { 1557, 1617, 1491, 1422 };
+            int[] apLen = { 556, 441 };
+            var comb = new float[4][];
+            var combPos = new int[4];
+            var damp = new float[4];
+            for (int c = 0; c < 4; c++) comb[c] = new float[combLen[c]];
+            var ap = new float[2][];
+            var apPos = new int[2];
+            for (int a = 0; a < 2; a++) ap[a] = new float[apLen[a]];
+            var o = new float[n];
+            int passes = wrap ? 2 : 1;
+            for (int pass = 0; pass < passes; pass++)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    float x = input[i] * 0.3f;
+                    float sum = 0f;
+                    for (int c = 0; c < 4; c++)
+                    {
+                        float y = comb[c][combPos[c]];
+                        damp[c] += (y - damp[c]) * 0.55f;                 // damping: highs die first, so the tail stays soft
+                        comb[c][combPos[c]] = x + damp[c] * feedback;
+                        if (++combPos[c] >= combLen[c]) combPos[c] = 0;
+                        sum += y;
+                    }
+                    for (int a = 0; a < 2; a++)
+                    {
+                        float buffered = ap[a][apPos[a]];
+                        float outp = -sum + buffered;
+                        ap[a][apPos[a]] = sum + buffered * 0.5f;
+                        if (++apPos[a] >= apLen[a]) apPos[a] = 0;
+                        sum = outp;
+                    }
+                    if (pass == passes - 1) o[i] = sum;
+                }
+            }
             return o;
         }
 
