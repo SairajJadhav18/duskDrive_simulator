@@ -237,7 +237,6 @@ namespace DuskDrift
             public int bassPattern;           // 0 octave pump 8ths, 1 syncopated 16ths, 2 gallop, 3 root 8ths
             public int leadPattern;           // 0 arpeggio 16ths, 1 melody, 2 hook (call and answer)
             public float leadGain = 1f, padGain = 1f, bassGain = 1f, drumGain = 1f;
-            public bool minor3, flat6, flat7;     // bends the shared riff to this tune's mode
             public int seed;
         }
 
@@ -253,7 +252,7 @@ namespace DuskDrift
         {
             float f = Midi(midi);
             int s = Mathf.RoundToInt(startSec * Rate);
-            int count = Mathf.RoundToInt((lenSec + (kind == 6 ? 0.5f : 0.1f)) * Rate);
+            int count = Mathf.RoundToInt((lenSec + 0.1f) * Rate);
             int harm = Mathf.Max(2, Mathf.Min(kind == 1 || kind == 4 ? 5 : 8, Mathf.FloorToInt(9000f / f)));
             for (int i = 0; i < count; i++)
             {
@@ -279,21 +278,6 @@ namespace DuskDrift
                     case 3:
                         e = Mathf.Clamp01(t / 0.015f) * Mathf.Clamp01((lenSec + 0.05f - t) / 0.06f);
                         v = Saw(TwoPi * f * (1f + 0.003f * Mathf.Sin(TwoPi * 6f * t) * Mathf.Clamp01(t / 0.2f)) * t, harm) + 0.5f * Saw(TwoPi * f * 1.004f * t, harm);
-                        break;
-                    case 5:     // sax: breathy attack, late vibrato, warm saw with few highs
-                        {
-                            e = Mathf.Clamp01(t / 0.03f) * Mathf.Clamp01((lenSec + 0.04f - t) / 0.06f) * (0.8f + 0.2f * Mathf.Exp(-t * 6f));
-                            float vib = 1f + 0.006f * Mathf.Sin(TwoPi * 5.2f * t) * Mathf.Clamp01((t - 0.12f) / 0.25f);
-                            float breath = Mathf.Sin(i * 12.9898f) * 43758.5453f; breath -= Mathf.Floor(breath);
-                            v = Saw(TwoPi * f * vib * t, Mathf.Min(harm, 6)) * 0.9f + (breath - 0.5f) * 0.12f * Mathf.Exp(-t * 9f);
-                        }
-                        break;
-                    case 6:     // electric piano: a bell-like FM tone that decays
-                        {
-                            float ph = TwoPi * f * t;
-                            e = Mathf.Clamp01(t / 0.003f) * Mathf.Exp(-t * 3.2f) * Mathf.Clamp01((lenSec + 0.25f - t) / 0.1f);
-                            v = Mathf.Sin(ph + 2.2f * Mathf.Exp(-t * 6f) * Mathf.Sin(ph)) + 0.15f * Mathf.Sin(ph * 14f) * Mathf.Exp(-t * 30f);
-                        }
                         break;
                     default:
                         e = Mathf.Clamp01(t / 0.002f) * Mathf.Exp(-t * 14f);
@@ -354,29 +338,6 @@ namespace DuskDrift
             }
         }
 
-        /// <summary>
-        /// A car rushing past: noise whose brightness sweeps up and back down ("wizh"), with a tone gliding up then down
-        /// like a Doppler shift. Used as seasoning between sections.
-        /// </summary>
-        static void AddWhoosh(float[] buf, float startSec, float lenSec, float amp, System.Random rng)
-        {
-            int s0 = Mathf.RoundToInt(startSec * Rate);
-            int count = Mathf.RoundToInt(lenSec * Rate);
-            float lp = 0f, lp2 = 0f, ph = 0f;
-            for (int i = 0; i < count && s0 + i < buf.Length; i++)
-            {
-                float u = i / (float)count;
-                float arc = Mathf.Sin(Mathf.PI * u);                       // 0 -> 1 -> 0
-                float nz = (float)(rng.NextDouble() * 2.0 - 1.0);
-                float k = 0.02f + 0.5f * arc * arc;                         // filter opens then closes
-                lp += (nz - lp) * k;
-                lp2 += (lp - lp2) * (0.02f + 0.2f * arc);                   // band-pass feel: bright minus dull
-                ph += TwoPi * (500f + 900f * u - 500f * u * u) / Rate;
-                float env = arc * arc * (u < 0.55f ? 1f : 0.85f);
-                buf[s0 + i] += ((lp - lp2) * 1.8f + Mathf.Sin(ph) * 0.05f) * env * amp;
-            }
-        }
-
         /// <summary>A rising noise sweep (the build-up riser): louder and brighter towards the end.</summary>
         static void AddRiser(float[] buf, float startSec, float lenSec, float amp, System.Random rng)
         {
@@ -394,147 +355,163 @@ namespace DuskDrift
             }
         }
 
-        // The shared sax riff, two bars of 16ths: {start, semitones above the key, length}. Bent to each mode by the style flags.
-        static readonly int[][] Riff =
-        {
-            new[] { 0, 7, 2 }, new[] { 2, 9, 1 }, new[] { 3, 7, 1 }, new[] { 4, 4, 4 }, new[] { 8, 7, 2 }, new[] { 10, 12, 2 }, new[] { 12, 11, 2 }, new[] { 14, 7, 2 },
-            new[] { 16, 9, 2 }, new[] { 18, 12, 1 }, new[] { 19, 9, 1 }, new[] { 20, 7, 4 }, new[] { 24, 4, 2 }, new[] { 26, 7, 2 }, new[] { 28, 2, 3 }, new[] { 31, 4, 1 },
-        };
-
-        static float RiffNote(Style st, int semis)
-        {
-            int oct = semis / 12, pc = semis % 12;
-            if (st.minor3 && pc == 4) pc = 3;
-            if (st.flat6 && pc == 9) pc = 8;
-            if (st.flat7 && pc == 11) pc = 10;
-            return st.rootMidi + 24 + oct * 12 + pc;
-        }
-
-        /// <summary>Time of a 16th note in a bar, with a light swing: every second eighth note lands a little late.</summary>
-        static float Swung(float t0, int i16, float beat) => t0 + i16 * beat / 4f + ((i16 / 2) % 2 == 1 ? beat * 0.09f : 0f);
-
         /// <summary>
-        /// One tune as two clips. The intro is short and soft (2 bars) and plays once. The loop is 8 bars at full energy:
-        /// kick, claps, rolling bass, pumping jazz chords (7ths and 9ths), a swung electric-piano comp, and a sax riff that
-        /// answers itself. It ends on a snare fill that leads straight back to its first beat.
+        /// Renders a seamless EDM loop, 16 bars by default: 4 bars of intro groove, 4 bars of build-up (snare roll
+        /// that doubles in speed, riser, kick dropping out), then 8 bars of drop (huge pumping chords, rolling bass,
+        /// clap layers, open hats, a big doubled lead) with a crash on the drop.
         /// </summary>
-        public static float[][] MusicParts(Style st)
-        {
-            return new[] { Render(st, true, 2), Render(st, false, 8) };
-        }
-
-        public static float[] Music(Style st, int bars = 8) => Render(st, false, bars);
-
-        static float[] Render(Style st, bool intro, int bars)
+        public static float[] Music(Style st, int bars = 16)
         {
             float beat = 60f / st.bpm, bar = beat * 4f, six = beat / 4f;
             int n = Mathf.RoundToInt(bar * bars * Rate);
-            var buf = new float[n];
+            var buf = new float[n];          // everything except the pads
             var pad = new float[n];
-            var duck = new float[n];
+            var duck = new float[n];         // 0..1 gain for the pads, dipping on each kick
             for (int i = 0; i < n; i++) duck[i] = 1f;
-            var rng = new System.Random(st.seed + (intro ? 500 : 0));
+            var rng = new System.Random(st.seed);
             var noiseRng = new System.Random(st.seed + 1);
             float dg = st.drumGain;
+            int sect = bars / 4;             // bars per section
 
             for (int b = 0; b < bars; b++)
             {
-                var chord = st.chords[(intro ? b + st.chords.Length - bars : b) % st.chords.Length];
+                var chord = st.chords[b % st.chords.Length];
                 float t0 = b * bar;
                 float root = st.rootMidi + chord[0];
+                int section = Mathf.Min(3, b / sect);        // 0 intro, 1 build, 2 and 3 drop
+                bool drop = section >= 2;
+                int barInSection = b % sect;
                 bool lastBar = b == bars - 1;
-                // the intro fades up from soft to nearly full by its end
-                float lvl = intro ? 0.3f + 0.5f * (b * 4f) / (bars * 4f) : 1f;
+                bool buildLast = section == 1 && barInSection == sect - 1;
 
-                // pad: the full jazz chord, pumping
-                for (int c = 0; c < chord.Length; c++) AddNote(pad, t0, bar * 0.98f, st.rootMidi + chord[c] + 12, (intro ? 0.06f : 0.085f) * st.padGain * lvl, 1);
+                // pads: the chord, held; thinner before the drop, full and pumping in it
+                float padAmp = section == 0 ? 0.05f : section == 1 ? 0.06f + 0.03f * barInSection / (float)sect : 0.11f;
+                for (int c = 0; c < chord.Length; c++) AddNote(pad, t0, bar * 0.98f, st.rootMidi + chord[c] + 12, padAmp * st.padGain, 1);
 
-                // electric piano comp on swung off-beats (always present, the jazz colour)
-                int[] comp = { 0, 6, 10, 14 };
-                foreach (int p in comp)
-                    for (int c = 0; c < chord.Length; c++)
-                        AddNote(buf, Swung(t0, p, beat), beat * 0.6f, st.rootMidi + chord[c] + 24 - (c > 2 ? 12 : 0), 0.05f * lvl * st.padGain, 6);
-
-                if (!intro)
+                // bass: the pattern in the intro and build, a rolling offbeat bass in the drop
+                if (drop)
                 {
-                    // rolling bass with a walking approach note into the next chord
                     for (int i = 0; i < 16; i++)
                     {
-                        if (i % 4 == 0) continue;
-                        float m = root - 12 + (i % 8 == 6 ? 12 : 0);
-                        if (i == 15) m = st.rootMidi + st.chords[(b + 1) % st.chords.Length][0] - 12 - 1;     // chromatic approach
-                        AddNote(buf, t0 + i * six, six * 0.9f, m, 0.27f * st.bassGain, 0);
+                        if (i % 4 == 0) continue;           // leave room for the kick
+                        AddNote(buf, t0 + i * six, six * 0.9f, root - 12 + (i % 8 == 6 ? 12 : 0), 0.28f * st.bassGain, 0);
                     }
-                    AddNote(buf, t0, six * 1.6f, root - 24, 0.3f * st.bassGain, 0);
-
-                    // the sax riff: the shared two-bar line, with a different answer in the second half of the loop
-                    int half = b % 2;
-                    foreach (var r in Riff)
-                    {
-                        if (r[0] / 16 != half) continue;
-                        int pos = r[0] % 16;
-                        float m = RiffNote(st, r[1]) + (b >= bars / 2 && r[0] >= 28 ? 5 : 0);
-                        AddNote(buf, Swung(t0, pos, beat), r[2] * six * 0.92f, m, 0.10f * st.leadGain, 5);
-                        if (b >= bars / 2) AddNote(buf, Swung(t0, pos, beat), r[2] * six * 0.92f, m + 12, 0.04f * st.leadGain, 3);   // octave doubling on the repeat
-                    }
+                    AddNote(buf, t0, six * 1.6f, root - 24, 0.3f * st.bassGain, 0);      // sub thump under the kick
                 }
                 else
                 {
-                    // soft version of the riff's first notes so the ear already knows the hook
-                    foreach (var r in Riff)
+                    switch (st.bassPattern)
                     {
-                        if (r[0] / 16 != b % 2 || r[0] % 16 >= 8 + 4 * b) continue;
-                        AddNote(buf, Swung(t0, r[0] % 16, beat), r[2] * six * 0.9f, RiffNote(st, r[1]), 0.07f * lvl * st.leadGain, 5);
+                        case 0:
+                            for (int i = 0; i < 8; i++) AddNote(buf, t0 + i * beat / 2f, beat * 0.42f, root - 12 + (i % 2 == 1 ? 12 : 0), 0.24f * st.bassGain, 0);
+                            break;
+                        case 1:
+                            {
+                                int[] hits = { 0, 2, 3, 6, 8, 10, 11, 14 };
+                                foreach (int h in hits) AddNote(buf, t0 + h * six, six * 1.6f, root - 12 + (h == 6 || h == 14 ? 7 : (h == 3 || h == 11 ? 12 : 0)), 0.24f * st.bassGain, 0);
+                            }
+                            break;
+                        default:
+                            for (int q = 0; q < 4; q++)
+                            {
+                                AddNote(buf, t0 + q * beat, six * 1.7f, root - 12, 0.24f * st.bassGain, 0);
+                                AddNote(buf, t0 + q * beat + six * 2f, six * 0.9f, root - 12, 0.2f * st.bassGain, 0);
+                                AddNote(buf, t0 + q * beat + six * 3f, six * 0.9f, root - 12 + (q % 2 == 1 ? 7 : 12), 0.2f * st.bassGain, 0);
+                            }
+                            break;
                     }
                 }
 
-                // drums
+                // off-beat chord stabs: always, but louder in the drop
+                float stab = drop ? 0.05f : 0.03f;
+                for (int q = 0; q < 4; q++)
+                    for (int c = 0; c < chord.Length; c++)
+                        AddNote(buf, t0 + q * beat + beat * 0.5f, beat * 0.2f, st.rootMidi + chord[c] + 24, stab * st.padGain, 4);
+
+                // lead: an arpeggio through the intro, silent in the build (the riser takes over), a big hook in the drop
+                if (section == 0)
+                {
+                    int[] shape = { 0, 1, 2, 1, 0, 2, 1, 2, 0, 1, 2, 1, 2, 1, 0, 1 };
+                    for (int i = 0; i < 16; i++)
+                    {
+                        int ci = shape[i] % chord.Length;
+                        AddNote(buf, t0 + i * six, six * 0.85f, st.rootMidi + chord[ci] + 24 + (i >= 8 && i % 4 == 0 ? 12 : 0), 0.05f * st.leadGain, 2);
+                    }
+                }
+                else if (drop)
+                {
+                    int[] steps = st.leadPattern == 1 ? new[] { 0, 2, 4, 5, 4, 2, 4, 7 } : new[] { 0, 2, 4, 2, 5, 4, 2, 0 };
+                    int shift = section == 3 ? (b % 2 == 1 ? 2 : 1) : (b % 2 == 1 ? 1 : 0);
+                    for (int i = 0; i < 8; i++)
+                    {
+                        int deg = (steps[i] + shift) % st.scale.Length;
+                        float m = st.rootMidi + st.scale[deg] + 24;
+                        float len = i == 3 || i == 7 ? 1.5f : 0.9f;
+                        AddNote(buf, t0 + i * beat * 0.5f, beat * 0.5f * len, m, 0.10f * st.leadGain, 3);
+                        AddNote(buf, t0 + i * beat * 0.5f, beat * 0.5f * len, m + 12, 0.05f * st.leadGain, 3);
+                    }
+                    if (section == 3)       // second drop: a fast arpeggio shimmering above
+                        for (int i = 0; i < 16; i++)
+                            AddNote(buf, t0 + i * six, six * 0.8f, st.rootMidi + chord[i % chord.Length] + 36, 0.035f * st.leadGain, 2);
+                }
+
+                // ----- drums -----
                 for (int q = 0; q < 4; q++)
                 {
                     float tb = t0 + q * beat;
-                    if (!intro)
+                    bool kickOut = buildLast && q == 3;          // the gap just before the drop
+                    float kickAmp = section == 0 ? 0.42f : (section == 1 ? 0.48f : 0.62f);
+                    if (st.drums != 0 && !kickOut)
                     {
-                        bool gap = lastBar && q == 3;
-                        if (st.drums != 0 && !gap) { AddKick(buf, tb, 0.6f * dg); MarkDuck(duck, tb, beat); }
+                        AddKick(buf, tb, kickAmp * dg);
+                        MarkDuck(duck, tb, beat);
+                    }
+                    if (drop)
+                    {
                         if (q == 1 || q == 3)
                         {
-                            AddNoiseHit(buf, tb, 0.18f, 0.26f * dg, 0.5f, noiseRng);
-                            AddClap(buf, tb, 0.24f * dg, noiseRng);
+                            AddNoiseHit(buf, tb, 0.18f, 0.30f * dg, 0.5f, noiseRng);
+                            AddClap(buf, tb, 0.28f * dg, noiseRng);
                         }
-                        AddNoiseHit(buf, tb, 0.03f, 0.06f * dg, 0.85f, noiseRng);
+                        AddNoiseHit(buf, tb + beat * 0.5f, 0.14f, 0.16f * dg, 0.85f, noiseRng);       // open hat on the off-beat
+                        AddNoiseHit(buf, tb, 0.03f, 0.07f * dg, 0.85f, noiseRng);
+                        AddNoiseHit(buf, tb + beat * 0.25f, 0.025f, 0.05f * dg, 0.85f, noiseRng);
+                        AddNoiseHit(buf, tb + beat * 0.75f, 0.025f, 0.05f * dg, 0.85f, noiseRng);
                     }
-                    // swung hats: closed on the beat, open on the late off-beat, a ghost on the 16th
-                    AddNoiseHit(buf, tb + beat * (0.5f + 0.09f), intro ? 0.05f : 0.14f, (intro ? 0.08f : 0.15f) * dg * lvl, 0.85f, noiseRng);
-                    AddNoiseHit(buf, tb + beat * 0.75f, 0.025f, (intro ? 0.03f : 0.05f) * dg * lvl, 0.85f, noiseRng);
+                    else if (section == 0)
+                    {
+                        if (q == 1 || q == 3) AddNoiseHit(buf, tb, 0.16f, 0.24f * dg, 0.5f, noiseRng);
+                        AddNoiseHit(buf, tb + beat * 0.5f, 0.05f, 0.13f * dg, 0.85f, noiseRng);
+                        AddNoiseHit(buf, tb + beat * 0.25f, 0.025f, 0.05f * dg, 0.85f, noiseRng);
+                        AddNoiseHit(buf, tb + beat * 0.75f, 0.025f, 0.05f * dg, 0.85f, noiseRng);
+                    }
                 }
-                if (!intro && b == 0) AddCrash(buf, t0, 0.2f * dg, noiseRng, 1.0f);
-                // "wizh" passes: into the loop, halfway through it, and into the next pass; in the intro, right before it ends
-                if (!intro && (b == bars / 2)) AddWhoosh(buf, t0 - beat * 0.5f, beat * 2.2f, 0.4f * dg, noiseRng);
-                if (!intro && lastBar) AddWhoosh(buf, t0 + bar - beat * 1.6f, beat * 1.6f, 0.45f * dg, noiseRng);
-                if (intro && lastBar) AddWhoosh(buf, t0 + bar - beat * 2.4f, beat * 2.4f, 0.4f * dg, noiseRng);
-                if (intro && b == 0) AddWhoosh(buf, t0 + beat * 1.5f, beat * 1.8f, 0.2f * dg, noiseRng);
-                if (lastBar)
+                if (section == 1)
                 {
-                    // fill: 16ths that get louder (and a riser in the intro) so the next pass starts with a bang
-                    int hits = intro ? 8 : 12;
-                    float span = intro ? beat * 2f : beat * 3f;
-                    for (int i = 0; i < hits; i++)
-                        AddNoiseHit(buf, t0 + bar - span + i * span / hits, 0.08f, (0.1f + 0.3f * i / hits) * dg * (intro ? 0.7f : 1f), 0.5f, noiseRng);
-                    if (intro) AddRiser(buf, t0 + bar - beat * 2f, beat * 2f, 0.1f, noiseRng);
+                    // snare roll: quarter notes, then 8ths, then 16ths, then 32nds, louder each bar
+                    int hitsPerBar = barInSection == 0 ? 4 : barInSection == 1 ? 8 : barInSection == 2 ? 16 : 32;
+                    float ramp = 0.18f + 0.22f * (b - sect) / (float)sect;
+                    for (int i = 0; i < hitsPerBar; i++)
+                        AddNoiseHit(buf, t0 + i * bar / hitsPerBar, 0.09f, (ramp + 0.15f * i / hitsPerBar) * dg, 0.5f, noiseRng);
+                    if (barInSection >= 2) AddRiser(buf, t0, bar, 0.18f, noiseRng);
                 }
+                // crash and a lead-in kick at the top of each drop; a crash at the second drop too
+                if (drop && barInSection == 0)
+                {
+                    AddCrash(buf, t0, 0.32f * dg, noiseRng, section == 2 ? 1.6f : 1.2f);
+                    MarkDuck(duck, t0, beat * 2f);
+                }
+                if (lastBar)
+                    for (int i = 0; i < 4; i++) AddNoiseHit(buf, t0 + beat * 3f + i * six, 0.08f, (0.12f + i * 0.04f) * dg, 0.5f, noiseRng);
             }
 
             var mix = new float[n];
             for (int i = 0; i < n; i++) mix[i] = buf[i] + pad[i] * duck[i];
-            // a short echo; in the loop it wraps so the tail meets the head
+
+            // a short bright echo, wrapped so the loop tail meets the head, then a soft limiter
             int delay = Mathf.RoundToInt(beat * 0.75f * Rate);
             var echoed = new float[n];
-            for (int i = 0; i < n; i++)
-            {
-                int j = i - delay;
-                float tail = j >= 0 ? mix[j] : (intro ? 0f : mix[j + n]);
-                echoed[i] = mix[i] + 0.18f * tail;
-            }
+            for (int i = 0; i < n; i++) echoed[i] = mix[i] + 0.2f * mix[(i - delay + n) % n];
             for (int i = 0; i < n; i++) echoed[i] = (float)Math.Tanh(echoed[i] * 1.7f) * 0.85f;
             return echoed;
         }
@@ -551,36 +528,36 @@ namespace DuskDrift
             }
         }
 
-        // Intro and menus: bright, fast, hopeful (C major). Cmaj7 - G9 - Am9 - Fmaj7
+        // Intro and menus: bright, fast, hopeful (C major, I-V-vi-IV)
         public static readonly Style MenuStyle = new Style
         {
-            name = "menu", bpm = 136, rootMidi = 48,
-            chords = new[] { new[] { 0, 4, 7, 11 }, new[] { 7, 11, 14, 17, 21 }, new[] { 9, 12, 16, 19, 23 }, new[] { 5, 9, 12, 16 } },
-            drums = 1, bassPattern = 0, leadGain = 1.1f, seed = 41
+            name = "menu", bpm = 138, rootMidi = 48,
+            chords = new[] { new[] { 0, 4, 7 }, new[] { 7, 11, 14 }, new[] { 9, 12, 16 }, new[] { 5, 9, 12 } },
+            scale = new[] { 0, 2, 4, 5, 7, 9, 11, 12 }, drums = 1, bassPattern = 0, leadPattern = 2, leadGain = 1.1f, seed = 41
         };
 
-        // Sunset Beach: sunny, A major. Amaj7 - F#m9 - Bm9 - E9
+        // Sunset Beach: sunny synthwave in A major
         public static readonly Style BeachStyle = new Style
         {
-            name = "beach", bpm = 142, rootMidi = 45,
-            chords = new[] { new[] { 0, 4, 7, 11 }, new[] { 9, 12, 16, 19, 23 }, new[] { 2, 5, 9, 12, 16 }, new[] { 7, 11, 14, 17, 21 } },
-            drums = 1, bassPattern = 0, seed = 7
+            name = "beach", bpm = 148, rootMidi = 45,
+            chords = new[] { new[] { 0, 4, 7 }, new[] { 7, 11, 14 }, new[] { 9, 12, 16 }, new[] { 5, 9, 12 } },
+            scale = new[] { 0, 2, 4, 7, 9, 11, 12, 14 }, drums = 3, bassPattern = 0, leadPattern = 0, seed = 7
         };
 
-        // Golden Dunes: hot and bouncy, D dorian. Dm9 - G9 - Cmaj7 - Am7
+        // Golden Dunes: hot and bouncy, D mixolydian
         public static readonly Style DunesStyle = new Style
         {
-            name = "dunes", bpm = 138, rootMidi = 50,
-            chords = new[] { new[] { 0, 3, 7, 10, 14 }, new[] { 5, 9, 12, 15, 19 }, new[] { 10, 14, 17, 21 }, new[] { 7, 10, 14, 17 } },
-            drums = 1, bassPattern = 1, leadGain = 1.1f, minor3 = true, flat7 = true, seed = 23
+            name = "dunes", bpm = 144, rootMidi = 50,
+            chords = new[] { new[] { 0, 4, 7 }, new[] { 10, 14, 17 }, new[] { 5, 9, 12 }, new[] { 0, 4, 7 } },
+            scale = new[] { 0, 2, 4, 5, 7, 9, 10, 12 }, drums = 2, bassPattern = 1, leadPattern = 1, leadGain = 1.1f, seed = 23
         };
 
-        // Endless Castle: the big finale, E minor. Em9 - Cmaj7 - Am9 - B7
+        // Endless Castle: the big finale, relentless but heroic (E minor with a major lift)
         public static readonly Style CastleStyle = new Style
         {
-            name = "castle", bpm = 150, rootMidi = 40,
-            chords = new[] { new[] { 0, 3, 7, 10, 14 }, new[] { 8, 12, 15, 19 }, new[] { 5, 8, 12, 15, 19 }, new[] { 7, 11, 14, 18 } },
-            drums = 1, bassPattern = 2, bassGain = 1.05f, leadGain = 1.1f, minor3 = true, flat6 = true, flat7 = true, seed = 61
+            name = "castle", bpm = 158, rootMidi = 40,
+            chords = new[] { new[] { 0, 3, 7 }, new[] { 8, 12, 15 }, new[] { 3, 7, 10 }, new[] { 10, 14, 17 } },
+            scale = new[] { 0, 2, 3, 5, 7, 8, 10, 12 }, drums = 3, bassPattern = 2, leadPattern = 2, bassGain = 1.05f, leadGain = 1.1f, seed = 61
         };
     }
 }
