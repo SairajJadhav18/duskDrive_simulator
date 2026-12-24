@@ -229,39 +229,58 @@ namespace DuskDrift
 
         // ---------- the venue: grandstands and floodlight towers ----------
 
-        /// <summary>A grandstand full of spectators, side-on. Frame 0 has them sitting; frame 1 has arms up and bobbing, so swapping the two makes the crowd cheer.</summary>
+        /// <summary>
+        /// A grandstand full of spectators, side-on, painted on a 128 px canvas so every person has a face, hair, clothes and arms.
+        /// Frame 0 has them sitting; frame 1 has arms up, mouths open and bobbing, so swapping the two makes the crowd cheer.
+        /// </summary>
         public static PixelCanvas Grandstand(Color roof, Color trim, Color wall, int frame, int seed)
         {
-            var cv = new PixelCanvas(Size) { Wrap = false };
+            var cv = new PixelCanvas(128) { Wrap = false };
             var r = new System.Random(seed);
-            Color[] shirts = { new Color(1f, 0.23f, 0.42f), new Color(1f, 0.82f, 0.4f), new Color(0.25f, 0.82f, 1f), new Color(0.96f, 0.96f, 0.96f), new Color(1f, 0.54f, 0.23f), new Color(0.48f, 0.88f, 0.42f), new Color(0.69f, 0.38f, 1f) };
-            Color[] skins = { new Color(0.95f, 0.78f, 0.62f), new Color(0.82f, 0.58f, 0.4f), new Color(0.55f, 0.36f, 0.24f) };
-            cv.Ellipse(32, 1.5f, 29, 2.2f, 0, A(Color.black, 0.3f));
-            cv.Rect(4, 0, 59, 55, Lt(wall, 0.08f));                                    // back wall
-            for (int t = 0; t < 6; t++)
+            Color[] shirts = { new Color(0.91f, 0.21f, 0.29f), new Color(1f, 0.78f, 0.23f), new Color(0.22f, 0.72f, 0.94f), new Color(0.95f, 0.95f, 0.95f), new Color(1f, 0.54f, 0.23f), new Color(0.3f, 0.78f, 0.42f), new Color(0.66f, 0.38f, 0.94f), new Color(0.16f, 0.29f, 0.78f) };
+            Color[] skins = { new Color(0.95f, 0.79f, 0.66f), new Color(0.88f, 0.65f, 0.49f), new Color(0.72f, 0.48f, 0.32f), new Color(0.5f, 0.31f, 0.2f) };
+            Color[] hairs = { new Color(0.16f, 0.11f, 0.08f), new Color(0.42f, 0.23f, 0.11f), new Color(0.85f, 0.66f, 0.25f), new Color(0.78f, 0.29f, 0.17f), new Color(0.1f, 0.1f, 0.16f), new Color(0.72f, 0.72f, 0.77f) };
+            Color ink = new Color(0.1f, 0.07f, 0.15f);
+            cv.Ellipse(64, 2f, 58, 3.5f, 0, A(Color.black, 0.3f));
+            cv.Rect(8, 0, 119, 109, Lt(wall, 0.08f));                                  // back wall
+            for (int t = 0; t < 5; t++)
             {
-                int y0 = 7 + t * 7;
-                cv.Rect(4, y0 - 1, 59, y0, Dk(wall, 0.1f)); cv.Rect(4, y0, 59, y0, Lt(wall, 0.15f));      // the step
-                for (int i = 0; i < 18; i++)
+                int y0 = 13 + t * 14;
+                cv.Rect(8, y0 - 2, 119, y0 - 1, Dk(wall, 0.2f)); cv.Rect(8, y0, 119, y0, Lt(wall, 0.18f));   // the step
+                for (int i = 0; i < 11; i++)
                 {
-                    int x = 5 + i * 3 + (t & 1);
-                    float h = (float)r.NextDouble(), h2 = (float)r.NextDouble(), h3 = (float)r.NextDouble();
-                    if (h < 0.05f || x + 2 > 58) continue;
-                    bool up = frame == 1 && h2 < 0.5f, bob = frame == 1 && h3 < 0.5f;
+                    int x = 10 + i * 10 + (t & 1) * 5;
+                    float h = (float)r.NextDouble(), h2 = (float)r.NextDouble(), h3 = (float)r.NextDouble(), h4 = (float)r.NextDouble();
+                    if (h < 0.04f || x + 9 > 117) continue;
+                    bool up = frame == 1 && h2 < 0.55f, up2 = frame == 1 && h2 < 0.3f, bob = frame == 1 && h3 < 0.5f, mouth = frame == 1 && h4 < 0.6f;
                     int by = y0 + 1 + (bob ? 1 : 0);
-                    Color sh = shirts[(int)(h * 80f) % shirts.Length], sk = skins[(int)(h2 * 30f) % skins.Length];
-                    Color hair = (h3 < 0.5f) ? Dk(sk, 0.62f) : (h3 < 0.8f ? new Color(0.16f, 0.1f, 0.08f) : new Color(0.85f, 0.65f, 0.25f));
-                    cv.Rect(x, by, x + 2, by + 2, sh); cv.Rect(x, by, x + 2, by, Dk(sh, 0.25f));       // shoulders
-                    cv.Rect(x + (h2 < 0.5f ? 0 : 1), by + 3, x + (h2 < 0.5f ? 1 : 2), by + 4, sk);       // head
-                    cv.Rect(x + (h2 < 0.5f ? 0 : 1), by + 5, x + (h2 < 0.5f ? 1 : 2), by + 5, hair);     // hair
-                    if (up) { cv.Rect(x - 1, by + 2, x - 1, by + 5, sk); cv.Rect(x + 3, by + 2, x + 3, by + 5, sk); }
+                    Color sh = shirts[(int)(h * 97f) % shirts.Length], sk = skins[(int)(h2 * 41f) % skins.Length], hr = hairs[(int)(h3 * 53f) % hairs.Length];
+                    int style = (int)(h4 * 30f) % 3;                                   // 0 short hair, 1 long hair, 2 cap
+                    Color shDk = Dk(sh, 0.32f), skDk = Dk(sk, 0.18f);
+                    // arms first, so the body sits over them
+                    if (up) { cv.Rect(x - 1, by + 3, x, by + 8, sh); cv.Rect(x - 1, by + 9, x, by + 12, sk); }
+                    else cv.Rect(x - 1, by, x, by + 4, sh);
+                    if (up2) { cv.Rect(x + 7, by + 3, x + 8, by + 8, shDk); cv.Rect(x + 7, by + 9, x + 8, by + 12, sk); }
+                    else cv.Rect(x + 7, by, x + 8, by + 4, shDk);
+                    cv.Rect(x, by, x + 7, by + 5, sh);                                   // torso
+                    cv.Rect(x, by + 5, x + 7, by + 5, Lt(sh, 0.28f)); cv.Rect(x + 5, by, x + 7, by + 4, shDk);
+                    if (i % 3 == 0) cv.Rect(x + 2, by + 2, x + 4, by + 2, Color.white);    // a stripe on some shirts
+                    cv.Rect(x + 3, by + 6, x + 4, by + 6, skDk);                         // neck
+                    cv.Rect(x + 1, by + 7, x + 6, by + 12, sk);                          // head
+                    cv.Rect(x + 1, by + 7, x + 6, by + 7, skDk);                         // chin shade
+                    cv.Rect(x + 2, by + 10, x + 2, by + 10, ink); cv.Rect(x + 5, by + 10, x + 5, by + 10, ink);   // eyes
+                    if (mouth) cv.Rect(x + 3, by + 8, x + 4, by + 9, new Color(0.9f, 0.31f, 0.38f)); else cv.Rect(x + 3, by + 8, x + 4, by + 8, new Color(0.63f, 0.25f, 0.25f));
+                    if (style == 0) { cv.Rect(x + 1, by + 12, x + 6, by + 13, hr); cv.Rect(x, by + 10, x, by + 12, hr); cv.Rect(x + 7, by + 10, x + 7, by + 12, hr); }
+                    else if (style == 1) { cv.Rect(x + 1, by + 12, x + 6, by + 13, hr); cv.Rect(x, by + 6, x, by + 12, hr); cv.Rect(x + 7, by + 6, x + 7, by + 12, hr); }
+                    else { cv.Rect(x + 1, by + 12, x + 6, by + 13, shDk); cv.Rect(x, by + 11, x + 7, by + 11, sh); cv.Rect(x + 1, by + 11, x + 1, by + 12, hr); }
                 }
             }
-            for (int i = 0; i < 3; i++) cv.Rect(4 + i * 19, 0, 22 + i * 19, 6, i == 1 ? trim : Dk(trim, 0.35f));   // sponsor boards along the front
-            cv.Rect(2, 51, 61, 56, roof); cv.Rect(2, 56, 61, 56, Lt(roof, 0.4f)); cv.Rect(2, 51, 61, 51, Dk(roof, 0.4f));   // canopy
-            cv.Rect(2, 0, 3, 55, Dk(roof, 0.25f)); cv.Rect(60, 0, 61, 55, Dk(roof, 0.25f));                                      // roof supports
-            for (int x = 6; x < 60; x += 6) cv.Rect(x, 48, x + 1, 49, new Color(1f, 0.85f, 0.45f));                              // lamps under the canopy
-            for (int x = 8; x < 58; x += 12) { cv.Rect(x, 57, x, 62, Lt(roof, 0.7f)); cv.Rect(x + 1, 59 + (frame == 1 && (x / 12) % 2 == 0 ? 1 : 0), x + 5, 62, trim); }   // flags on the roof
+            for (int i = 0; i < 3; i++) cv.Rect(8 + i * 38, 0, 44 + i * 38, 11, i == 1 ? trim : Dk(trim, 0.35f));   // sponsor boards along the front
+            for (int i = 0; i < 3; i++) cv.Rect(14 + i * 38, 4, 38 + i * 38, 4, i == 1 ? Dk(trim, 0.5f) : trim);
+            cv.Rect(4, 100, 123, 111, roof); cv.Rect(4, 111, 123, 112, Lt(roof, 0.4f)); cv.Rect(4, 100, 123, 101, Dk(roof, 0.4f));   // canopy
+            cv.Rect(4, 0, 7, 111, Dk(roof, 0.25f)); cv.Rect(120, 0, 123, 111, Dk(roof, 0.25f));                                      // roof supports
+            for (int x = 12; x < 120; x += 12) cv.Rect(x, 95, x + 2, 98, new Color(1f, 0.85f, 0.45f));                              // lamps under the canopy
+            for (int x = 16; x < 116; x += 24) { cv.Rect(x, 113, x + 1, 124, Lt(roof, 0.7f)); cv.Rect(x + 2, 118 + (frame == 1 && (x / 24) % 2 == 0 ? 1 : 0), x + 10, 124, trim); }   // flags on the roof
             return cv;
         }
 
