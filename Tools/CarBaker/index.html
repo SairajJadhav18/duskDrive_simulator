@@ -144,7 +144,7 @@ function dressRear(root) {
   add(new THREE.BoxGeometry(0.2, 0.05, 0.03), new THREE.MeshBasicMaterial({ color: 0xff1010 }), 0, 0.5, -2.2);     // rear fog lamp
 }
 
-window.renderCar = async (url, views, size, metersAcross, anchorFromBottom, wheelStyle, rimColor, rear) => {
+window.renderCar = async (url, views, size, metersAcross, anchorFromBottom, wheelStyle, rimColor, rear, noShadow) => {
   const gltf = await loader.loadAsync(url);
   const scene = new THREE.Scene();
   const root = gltf.scene;
@@ -166,10 +166,10 @@ window.renderCar = async (url, views, size, metersAcross, anchorFromBottom, whee
   Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 30 });
   scene.add(sun);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 0.38 }));
-  ground.rotation.x = -Math.PI / 2; ground.position.y = 0.002; ground.receiveShadow = true; scene.add(ground);
+  ground.rotation.x = -Math.PI / 2; ground.position.y = 0.002; ground.receiveShadow = true; if (!noShadow) scene.add(ground);
   // soft ambient-occlusion blob right under the body
   const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
-  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.004; scene.add(blob);
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.004; if (!noShadow) scene.add(blob);
   const fill = new THREE.DirectionalLight(0xa8c8ff, 0.6); fill.position.set(-4, 2, 3); scene.add(fill);
   const rim = new THREE.DirectionalLight(0xffd6f0, 1.4); rim.position.set(-1.5, 3.5, 6); scene.add(rim);
   const under = new THREE.DirectionalLight(0x8070a0, 0.25); under.position.set(0, -3, 0); scene.add(under);

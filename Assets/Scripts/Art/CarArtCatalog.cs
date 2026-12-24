@@ -12,7 +12,7 @@ namespace DuskDrift
 
         public static readonly CarArt[] All =
         {
-            new CarArt("rally_coupe_redemoinho", 2.52f, 4.93f, 1.27f, "#F2F2F2", true),
+            new CarArt("rally_coupe_redemoinho", 2.52f, 4.93f, 1.43f, "#F2F2F2", true),
             new CarArt("rally_convertible_atoleiro", 2.64f, 4.98f, 1.76f, "#3FA34D", true),
             new CarArt("rally_pickup_jararaca", 2.62f, 5.65f, 2.06f, "#D9B77E", true),
             new CarArt("rally_coupe_basalto", 2.38f, 4.69f, 1.29f, "#2B2B2B", true),

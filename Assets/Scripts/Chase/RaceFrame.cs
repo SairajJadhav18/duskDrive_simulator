@@ -418,6 +418,7 @@ namespace DuskDrift
                 float perM = c.Width * RoadTrack.HalfWidth / art.Width;
                 float wdt = CarArtCatalog.RaceMeters * perM;
                 float wob = c.Spin > 0f ? Mathf.Sin(time * 30f) * 0.08f * c.Spin : 0f;
+                Flat(smokeId, CarZ(c.Z, c.Length), c.X, c.Width * RoadTrack.HalfWidth * 1.1f, 300f, new Color(0f, 0f, 0f, 0.22f));      // soft contact shadow on the road
                 Stand(truck ? bigIds[v] : smallIds[v], CarZ(c.Z, c.Length), c.X, wdt, -CarArtCatalog.RaceAnchor * wdt, Color.white, wob, false, 1f, 0f, CarArtCatalog.RaceAnchor * wdt);
             }
         }
@@ -441,10 +442,10 @@ namespace DuskDrift
                 int id = carFrames[art.Id][CarArtCatalog.RaceFrame(yaw)];
                 Color tint = r.HitFlash > 0f ? new Color(1f, 0.75f, 0.75f) : Color.white;
                 float z = CarZ(r.Z, r.Length);
-                if (r.Air > 20f)
                 {
+                    // a soft shadow on the road under the car; it spreads and fades as the car leaves the ground
                     float fade = Mathf.Clamp01(1f - r.Air / 5000f);
-                    Flat(smokeId, z, r.X, bodyW * 1.5f, 420f, new Color(0f, 0f, 0f, 0.55f * fade));    // shadow on the road below
+                    Flat(smokeId, z, r.X, bodyW * (r.Air > 20f ? 1.5f : 1.1f), r.Air > 20f ? 420f : 300f, new Color(0f, 0f, 0f, (r.Air > 20f ? 0.55f : 0.24f) * fade));
                 }
                 float lift = r.Air;
                 if (!Stand(id, z, r.X, wdt, bounce + lift - CarArtCatalog.RaceAnchor * wdt, tint, 0f, false, 1f, 0f, CarArtCatalog.RaceAnchor * wdt)) continue;
