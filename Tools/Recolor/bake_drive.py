@@ -21,8 +21,12 @@ for i in range(N):
             r, g, b, a = px[x, y]
             if a <= 200: px[x, y] = (0, 0, 0, 0); continue           # drop the soft ground shadow
             h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
-            if s > 0.45 and (h < 0.04 or h > 0.94) and v > 0.4:        # red stripes and wing -> yellow-orange
+            if s > 0.55 and v > 0.97 and (h < 0.03 or h > 0.96):         # neon tail lamps stay red
+                pass
+            elif s > 0.45 and (h < 0.04 or h > 0.94) and v > 0.4:        # red stripes -> yellow-orange
                 r, g, b = hsv(0.125 if v > 0.75 else 0.09, 0.9, v)
+            elif s < 0.22 and 0.22 < v <= 0.5:                          # shaded white paint -> dark red (no grey patches left on the body)
+                r, g, b = hsv(0.995, 0.78, 0.15 + (v - 0.22) / 0.28 * 0.265)
             elif s < 0.22 and v > 0.5:                                  # white paint -> red
                 r, g, b = hsv(0.995, 0.78, 0.35 + 0.65 * min(1.0, (v - 0.45) / 0.5))
             px[x, y] = (r, g, b, 255)

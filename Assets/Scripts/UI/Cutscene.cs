@@ -1702,7 +1702,7 @@ namespace DuskDrift
                 }
             }
             if (!driving) Car(carWx, cam, tod, p);
-            else { zm = pushZ; zfx = VPx; zfy = VPy; DriveCar(tod, gy0); }
+            else { zm = pushZ; zfx = VPx; zfy = VPy; DriveDust(tod, gy0); DriveCar(tod, gy0); }     // the dust is kicked up behind the car, not over it
             if (appear > 0.01f && carFirst) { zm = pushZ; zfx = VPx; zfy = VPy; GateAt(gGx, gGy, tod, gLit, appear); }
             zm = 1f;
 
@@ -1729,7 +1729,7 @@ namespace DuskDrift
             }
             // the engine starts
             if (t > 31.0f && t < 32.4f) Puffs(CarX - 62f - cam, GroundY(CarX) - 6f, 31.0f, 1.4f, 7, K(0xcccccc), 6f, -3f, 8f);
-            if (driving) { zm = pushZ; zfx = VPx; zfy = VPy; DriveDust(tod, gy0); zm = 1f; }
+
 
             if (manVisible && t < 30.6f)
             {
@@ -1895,7 +1895,7 @@ namespace DuskDrift
 
         const float DriveS = 0.5f;
         static readonly float[] driveFoot = { 209, 211, 212, 212, 212, 212, 212, 212, 212, 212, 211 };
-        static readonly float[] driveCx = { 124, 124, 123, 123, 124, 126, 127, 127, 128, 127, 128 };
+        static readonly float[] driveCx = { 119, 119, 118, 118, 119, 121, 122, 123, 124, 125, 128 };
         Texture2D driveTex; bool driveTried;
 
         Texture2D DriveTexture()
@@ -1933,6 +1933,48 @@ namespace DuskDrift
             float S = DriveS * k;
             float jolt = tau > 0f ? Mathf.Sin(t * 30f) * 0.4f * k : 0f;
             Tex(tex, px - driveCx[f] * S, py - driveFoot[f] * S + 1.5f * k + jolt, 256f * S, 256f * S, new Rect(f / 11f, 0f, 1f / 11f, 1f), dShade);
+            if (f >= 9 && dShade > 0.3f) RearFx(10, px, py + 1.5f * k + jolt, S, 0.85f, Smooth((turn - 0.85f) / 0.15f) * dShade);
+        }
+
+        /// <summary>
+        /// Brings the car's tail to life: the LED strip glows and brakes, the twin exhausts crackle with little flames and puff smoke.
+        /// (ox, oy) is where the sprite's ground-centre lands on screen, S the sprite scale. rev 0..1 is how hard it is revving.
+        /// </summary>
+        void RearFx(int f, float px, float py, float S, float rev, float fade)
+        {
+            float T = Time.unscaledTime;
+            float x(float sx) => px + (sx - driveCx[f]) * S;
+            float y(float sy) => py + (sy - driveFoot[f]) * S;
+            float u = Mathf.Max(S, 0.08f);
+            // tail strip and corner lamps: always lit, pulsing brighter when it brakes or revs
+            float glow = (0.6f + 0.25f * Mathf.Sin(T * 7f)) * (0.5f + 0.5f * rev) * fade;
+            Rc(x(98f), y(178f), 60f * S, Mathf.Max(1f, 2f * S * 2f), new Color(1f, 0.1f, 0.08f, 0.9f * fade));
+            Rc(x(93f), y(173f), 70f * S, Mathf.Max(2f, 12f * S), new Color(1f, 0.1f, 0.1f, 0.14f * glow));              // halo
+            Rc(x(125f), y(193f), 6f * S, Mathf.Max(1f, 3f * S), new Color(1f, 0.15f, 0.1f, 0.9f * fade));             // fog lamp
+            // exhaust: a flame pops out of one pipe then the other; the harder it revs the bigger and quicker
+            for (int side = 0; side < 2; side++)
+            {
+                float cx = x(side == 0 ? 111f : 145f), cy = y(199f);
+                float rate = 5f + 7f * rev;
+                float cyc = T * rate + side * 0.5f, id = Mathf.Floor(cyc), age = cyc - id;
+                float h = Hs(id * 3.3f + side * 7.7f);
+                bool pop = h < 0.45f + 0.5f * rev;
+                if (pop && age < 0.45f)
+                {
+                    float w = (1.8f + 2.4f * rev + 1.2f * h) * u * 2f * (1f - age * 1.5f);          // a small round flare at the lip, brightest at its heart
+                    float al = (1f - age * 2.1f) * fade;
+                    Rc(cx - w / 2f, cy - w / 4f, w, Mathf.Max(1f, w / 2f), new Color(1f, 0.5f, 0.08f, 0.85f * al));
+                    Rc(cx - w / 4f, cy - w / 2f, Mathf.Max(1f, w / 2f), w, new Color(1f, 0.5f, 0.08f, 0.85f * al));
+                    Rc(cx - w / 5f, cy - w / 5f, Mathf.Max(1f, w * 0.4f), Mathf.Max(1f, w * 0.4f), new Color(1f, 0.96f, 0.65f, al));
+                }
+                // smoke: puffs grow as they come towards us and drift up, fading
+                for (int i = 0; i < 4; i++)
+                {
+                    float a2 = (T * (1.1f + 0.5f * rev) + i * 0.25f + side * 0.12f) % 1f;
+                    float sz = (2f + 8f * a2) * u * 2f;
+                    Rc(cx - sz / 2f + Mathf.Sin(a2 * 6f + i + side) * u * 2f, cy - a2 * 7f * u * 2f - sz / 2f + 2f, sz, sz * 0.8f, new Color(0.78f, 0.74f, 0.8f, 0.3f * (1f - a2) * fade * (0.5f + 0.5f * rev)));
+                }
+            }
         }
 
         void DriveDust(float tod, float gy0)
@@ -2558,17 +2600,16 @@ namespace DuskDrift
                 var tex = DriveTexture();
                 float u = Smooth(tt / 2.1f);
                 float y = Mathf.Lerp(176f, 142f, u), S = DriveS * Mathf.Lerp(1.55f, 0.95f, u);
+                float rev = 0.3f + 0.7f * Smooth((tt - 1.7f) / 0.7f);            // it blips the throttle as it settles on the line
                 Rc(p0 - 56f * S, y - 1f, 112f * S, Mathf.Max(2f, 4f * S), new Color(0f, 0f, 0f, 0.35f));
                 if (tex != null)
                 {
                     int f = 10;
-                    float jolt = tt < 2.2f ? Mathf.Sin(T * 28f) * 0.5f : 0f;
-                    Tex(tex, p0 - driveCx[f] * S, y - driveFoot[f] * S + 1.5f * S + jolt, 256f * S, 256f * S, new Rect(f / 11f, 0f, 1f / 11f, 1f), 1f);
-                }
-                for (int i = 0; i < 8 && tt < 2.6f; i++)
-                {
-                    float age = (T * 3f + i * 0.13f) % 1f;
-                    Rc(p0 - 14f * S * 2f + i * 4f * S * 2f - 4f, y - 4f - age * 12f, 4f + age * 6f, 4f + age * 6f, new Color(0.8f, 0.75f, 0.8f, 0.4f * (1f - age)));
+                    float shake = Mathf.Sin(T * 41f) * 0.3f * rev * S * 2f;                 // the engine shudders through the body
+                    float bob = Mathf.Sin(T * 5.5f) * 0.25f * S * 2f - rev * 0.6f * S * 2f; // and it squats on its springs as the revs rise
+                    float gy = y + 1.5f * S + bob;
+                    Tex(tex, p0 - driveCx[f] * S + shake, gy - driveFoot[f] * S, 256f * S, 256f * S, new Rect(f / 11f, 0f, 1f / 11f, 1f), 1f);
+                    RearFx(f, p0 + shake, gy, S, rev, 1f);
                 }
             }
             // flashes and confetti over everything
