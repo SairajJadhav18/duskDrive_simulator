@@ -1904,9 +1904,9 @@ namespace DuskDrift
             driveTried = true;
             var ta = Resources.Load<TextAsset>("Intro/drive");
             if (ta == null) return null;
-            var t2 = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            var t2 = new Texture2D(2, 2, TextureFormat.RGBA32, true);
             if (!t2.LoadImage(ta.bytes)) return null;
-            t2.filterMode = FilterMode.Bilinear; t2.wrapMode = TextureWrapMode.Clamp;      // smooth when it shrinks into the distance
+            t2.filterMode = FilterMode.Trilinear; t2.wrapMode = TextureWrapMode.Clamp;      // smooth when it shrinks into the distance
             driveTex = t2;
             return driveTex;
         }
@@ -1922,7 +1922,7 @@ namespace DuskDrift
             var tex = DriveTexture();
             float tt = t - 32f;
             float turn = Smooth(tt / 0.9f);
-            int f = Mathf.Clamp(Mathf.RoundToInt(turn * 9f), 0, 9);
+            int f = turn > 0.97f ? 10 : Mathf.Clamp(Mathf.RoundToInt(turn * 9f), 0, 9);      // the last frame is the straight rear view
             float tau = Mathf.Max(0f, t - 32.9f), k = 1f / (1f + 0.4f * tau * tau);
             float px, py; DrivePoint(k, gy0, out px, out py);
             float shade = Mathf.Lerp(1f, 0.55f, tod / 2f);
@@ -1933,14 +1933,14 @@ namespace DuskDrift
             float S = DriveS * k;
             float jolt = tau > 0f ? Mathf.Sin(t * 30f) * 0.4f * k : 0f;
             Tex(tex, px - driveCx[f] * S, py - driveFoot[f] * S + 1.5f * k + jolt, 256f * S, 256f * S, new Rect(f / 11f, 0f, 1f / 11f, 1f), dShade);
-            if (f >= 9 && dShade > 0.3f) RearFx(10, px, py + 1.5f * k + jolt, S, 0.85f, Smooth((turn - 0.85f) / 0.15f) * dShade);
+            if (f == 10 && dShade > 0.3f && S > 0.3f) RearFx(10, px, py + 1.5f * k + jolt, S, 0.85f, dShade, false);
         }
 
         /// <summary>
         /// Brings the car's tail to life: the LED strip glows and brakes, the twin exhausts crackle with little flames and puff smoke.
         /// (ox, oy) is where the sprite's ground-centre lands on screen, S the sprite scale. rev 0..1 is how hard it is revving.
         /// </summary>
-        void RearFx(int f, float px, float py, float S, float rev, float fade)
+        void RearFx(int f, float px, float py, float S, float rev, float fade, bool tyres = true)
         {
             float T = Time.unscaledTime;
             float x(float sx) => px + (sx - driveCx[f]) * S;
@@ -1948,7 +1948,7 @@ namespace DuskDrift
             float u = Mathf.Max(S, 0.08f);
             // rear tyres: a lit rubber block with ribbed tread rolling down it and a bright shoulder, so the wheels read and visibly spin
             float spin = T * (14f + 30f * rev);
-            for (int side = 0; side < 2; side++)
+            for (int side = 0; tyres && side < 2; side++)
             {
                 float tx = side == 0 ? 87f : 157f, tw = 12f;
                 for (int r = 0; r < 15; r++)
