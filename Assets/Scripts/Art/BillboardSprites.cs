@@ -227,6 +227,57 @@ namespace DuskDrift
             return cv;
         }
 
+        // ---------- the venue: grandstands and floodlight towers ----------
+
+        /// <summary>A grandstand full of spectators, side-on. Frame 0 has them sitting; frame 1 has arms up and bobbing, so swapping the two makes the crowd cheer.</summary>
+        public static PixelCanvas Grandstand(Color roof, Color trim, Color wall, int frame, int seed)
+        {
+            var cv = new PixelCanvas(Size) { Wrap = false };
+            var r = new System.Random(seed);
+            Color[] shirts = { new Color(1f, 0.23f, 0.42f), new Color(1f, 0.82f, 0.4f), new Color(0.25f, 0.82f, 1f), new Color(0.96f, 0.96f, 0.96f), new Color(1f, 0.54f, 0.23f), new Color(0.48f, 0.88f, 0.42f), new Color(0.69f, 0.38f, 1f) };
+            Color[] skins = { new Color(0.95f, 0.78f, 0.62f), new Color(0.82f, 0.58f, 0.4f), new Color(0.55f, 0.36f, 0.24f) };
+            cv.Ellipse(32, 1.5f, 29, 2.2f, 0, A(Color.black, 0.3f));
+            cv.Rect(4, 0, 59, 55, Lt(wall, 0.08f));                                    // back wall
+            for (int t = 0; t < 6; t++)
+            {
+                int y0 = 7 + t * 7;
+                cv.Rect(4, y0 - 1, 59, y0, Dk(wall, 0.1f)); cv.Rect(4, y0, 59, y0, Lt(wall, 0.15f));      // the step
+                for (int i = 0; i < 18; i++)
+                {
+                    int x = 5 + i * 3 + (t & 1);
+                    float h = (float)r.NextDouble(), h2 = (float)r.NextDouble(), h3 = (float)r.NextDouble();
+                    if (h < 0.05f || x + 2 > 58) continue;
+                    bool up = frame == 1 && h2 < 0.5f, bob = frame == 1 && h3 < 0.5f;
+                    int by = y0 + 1 + (bob ? 1 : 0);
+                    Color sh = shirts[(int)(h * 80f) % shirts.Length], sk = skins[(int)(h2 * 30f) % skins.Length];
+                    Color hair = (h3 < 0.5f) ? Dk(sk, 0.62f) : (h3 < 0.8f ? new Color(0.16f, 0.1f, 0.08f) : new Color(0.85f, 0.65f, 0.25f));
+                    cv.Rect(x, by, x + 2, by + 2, sh); cv.Rect(x, by, x + 2, by, Dk(sh, 0.25f));       // shoulders
+                    cv.Rect(x + (h2 < 0.5f ? 0 : 1), by + 3, x + (h2 < 0.5f ? 1 : 2), by + 4, sk);       // head
+                    cv.Rect(x + (h2 < 0.5f ? 0 : 1), by + 5, x + (h2 < 0.5f ? 1 : 2), by + 5, hair);     // hair
+                    if (up) { cv.Rect(x - 1, by + 2, x - 1, by + 5, sk); cv.Rect(x + 3, by + 2, x + 3, by + 5, sk); }
+                }
+            }
+            for (int i = 0; i < 3; i++) cv.Rect(4 + i * 19, 0, 22 + i * 19, 6, i == 1 ? trim : Dk(trim, 0.35f));   // sponsor boards along the front
+            cv.Rect(2, 51, 61, 56, roof); cv.Rect(2, 56, 61, 56, Lt(roof, 0.4f)); cv.Rect(2, 51, 61, 51, Dk(roof, 0.4f));   // canopy
+            cv.Rect(2, 0, 3, 55, Dk(roof, 0.25f)); cv.Rect(60, 0, 61, 55, Dk(roof, 0.25f));                                      // roof supports
+            for (int x = 6; x < 60; x += 6) cv.Rect(x, 48, x + 1, 49, new Color(1f, 0.85f, 0.45f));                              // lamps under the canopy
+            for (int x = 8; x < 58; x += 12) { cv.Rect(x, 57, x, 62, Lt(roof, 0.7f)); cv.Rect(x + 1, 59 + (frame == 1 && (x / 12) % 2 == 0 ? 1 : 0), x + 5, 62, trim); }   // flags on the roof
+            return cv;
+        }
+
+        /// <summary>A floodlight tower with a lit lamp cluster.</summary>
+        public static PixelCanvas FloodTower(Color glow, Color steel)
+        {
+            var cv = new PixelCanvas(Size) { Wrap = false };
+            cv.Ellipse(32, 1.5f, 6, 1.6f, 0, A(Color.black, 0.3f));
+            cv.Rect(30, 0, 33, 52, steel); cv.Rect(30, 0, 30, 52, Lt(steel, 0.3f)); cv.Rect(33, 0, 33, 52, Dk(steel, 0.3f));
+            for (int y = 6; y < 50; y += 8) { cv.Line(30, y, 33, y + 8, 1f, Dk(steel, 0.35f)); }
+            cv.Rect(16, 52, 47, 61, Dk(steel, 0.25f)); cv.Rect(16, 61, 47, 61, Lt(steel, 0.4f));
+            for (int j = 0; j < 2; j++) for (int i = 0; i < 6; i++) cv.Rect(18 + i * 5, 53 + j * 4, 21 + i * 5, 55 + j * 4, Lt(glow, 0.55f));
+            for (int i = 0; i < 6; i++) cv.Rect(18 + i * 5, 62, 21 + i * 5, 63, A(glow, 0.55f));
+            return cv;
+        }
+
         // ---------- signs and gantry ----------
 
         /// <summary>Warning sign for a bend. dir = -1 for a left bend, +1 for a right bend.</summary>

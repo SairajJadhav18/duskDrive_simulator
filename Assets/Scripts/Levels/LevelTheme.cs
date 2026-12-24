@@ -248,7 +248,9 @@ namespace DuskDrift
         // Index map shared by all levels: 0 start arch, 1 sign (left bend), 2 sign (right bend),
         // 3 road-works sign, 4 and 11 lane-closed signs, 5-10 scenery
         public const int Arch = 0, SignLeft = 1, SignRight = 2, RoadWorksSign = 3, MergeLeft = 4, MergeRight = 11, JumpSign = 12;
-        public const int KitSize = 13;
+        /// <summary>The venue at the start and finish: a grandstand in two frames (the crowd cheers by swapping them) and a floodlight tower.</summary>
+        public const int StandA = 13, StandB = 14, Tower = 15;
+        public const int KitSize = 16;
 
         public static Billboard[] Build(LevelTheme t, int seed)
         {
@@ -297,6 +299,17 @@ namespace DuskDrift
             kit[MergeLeft] = B(PickupSprites.MergeSign(-1), 900f);
             kit[MergeRight] = B(PickupSprites.MergeSign(1), 900f);
             kit[JumpSign] = B(PickupSprites.JumpSign(), 1000f);
+            // the venue, dressed for each level
+            Color roofC, trimC, wallC, glowC, steelC = H("#5A6283");
+            switch (t.id)
+            {
+                case LevelId.Sand: roofC = H("#B5562E"); trimC = H("#FFD166"); wallC = H("#6B4A32"); glowC = H("#FFC878"); break;
+                case LevelId.Castle: roofC = H("#7A1E28"); trimC = H("#F2B544"); wallC = H("#3A1A14"); glowC = H("#FFB454"); break;
+                default: roofC = H("#FF6B6B"); trimC = H("#4CC9F0"); wallC = H("#2A3A5A"); glowC = H("#FFF1B0"); break;
+            }
+            kit[StandA] = B(BillboardSprites.Grandstand(roofC, trimC, wallC, 0, seed + 5), 1900f);
+            kit[StandB] = B(BillboardSprites.Grandstand(roofC, trimC, wallC, 1, seed + 5), 1900f);
+            kit[Tower] = B(BillboardSprites.FloodTower(glowC, steelC), 2200f);
             return kit;
         }
 
@@ -322,6 +335,23 @@ namespace DuskDrift
             }
 
             track.AddScenery(0, new SceneryItem { sprite = Arch, offset = 0f, scale = 1f });
+            if (t.pointToPoint) track.AddScenery(N - 4, new SceneryItem { sprite = Arch, offset = 0f, scale = 1f });      // a finish arch at the end of a one-way run
+
+            // The venue: grandstands full of spectators and floodlight towers on both sides of the start, and of the finish line
+            void Venue(int first, int last)
+            {
+                for (int i = first; i <= last; i += 4)
+                {
+                    if (track.IsTunnel(track.Wrap(i))) continue;
+                    foreach (float side in new[] { -1f, 1f })
+                        track.AddScenery(i, new SceneryItem { sprite = StandA, offset = side * 2.6f, scale = 1f });
+                }
+                foreach (int i in new[] { first, last })
+                    foreach (float side in new[] { -1f, 1f })
+                        track.AddScenery(i, new SceneryItem { sprite = Tower, offset = side * 1.35f, scale = 1f });
+            }
+            if (t.pointToPoint) { Venue(8, 32); Venue(N - 33, N - 5); }
+            else { Venue(6, 32); Venue(N - 32, N - 6); }                                           // the start and finish line are the same line: stands both before and after it
 
             // Bend warning signs: a short run of three on the outside of each sharp bend
             int cooldown = 0;

@@ -340,7 +340,9 @@ namespace DuskDrift
                 {
                     var b = kit[it.sprite];
                     if (b == null) continue;
-                    Stand(kitIds[it.sprite], z, it.offset, b.world * it.scale, 0f, Color.white);
+                    int sp = it.sprite;
+                    if (sp == LevelKit.StandA && (((int)(Time.unscaledTime * 5f + v.SegIndex[n] * 0.9f)) & 1) == 1) sp = LevelKit.StandB;      // the crowd cheers
+                    Stand(kitIds[sp], z, it.offset, b.world * it.scale, 0f, Color.white);
                 }
             }
         }

@@ -252,8 +252,49 @@ namespace DuskDrift
                     "W/S or MOUSE (L gas, R brake, steer to cursor)  ·  A/D steer  ·  SPACE drift  ·  SHIFT boost  ·  Q shield  ·  E item  ·  R restart  ·  G garage  ·  ESC pause",
                     new GUIStyle(tiny) { alignment = TextAnchor.UpperCenter }, new Color(text.r, text.g, text.b, 0.75f));
 
-            if (p.Finished) Results(W, H);
+            if (p.Finished) { Celebrate(W, H, place); Results(W, H); }
             if (paused && !menuOpen) PauseMenu(W, H);
+        }
+
+        // ---------------- the finish: the crowd goes wild ----------------
+
+        static float Hash(float n) { float f = Mathf.Sin(n * 12.9898f) * 43758.5453f; return f - Mathf.Floor(f); }
+
+        /// <summary>Confetti and firework bursts over the finish. A win gets the full show, a podium a smaller one, and the rest just a little confetti.</summary>
+        void Celebrate(float W, float H, int place)
+        {
+            float T = Time.unscaledTime, since = Mathf.Max(0f, world.RaceTime - world.Player.FinishTime);
+            float power = place <= 1 ? 1f : (place <= 3 ? 0.55f : 0.2f);
+            Color[] cols = { new Color(1f, 0.23f, 0.42f), new Color(1f, 0.82f, 0.4f), new Color(0.25f, 0.82f, 1f), Color.white, new Color(1f, 0.54f, 0.23f), new Color(0.48f, 0.88f, 0.42f), new Color(0.69f, 0.38f, 1f) };
+            // fireworks: a new burst every 0.7 s at a random spot in the sky, each one a ring of sparks that falls as it fades
+            int bursts = place <= 1 ? 5 : (place <= 3 ? 3 : 0);
+            for (int b = 0; b < bursts; b++)
+            {
+                float cycle = T * 1.35f + b * 0.62f, id = Mathf.Floor(cycle), age = cycle - id;
+                if (age > 0.9f) continue;
+                float cx = (0.12f + 0.76f * Hash(id * 3.7f + b * 11f)) * W, cy = (0.1f + 0.3f * Hash(id * 5.3f + b * 7f)) * H;
+                Color c1 = cols[(int)(Hash(id + b) * 70f) % cols.Length];
+                float rad = Mathf.Sqrt(age) * 0.16f * H * (0.8f + 0.4f * Hash(id));
+                int n = 28;
+                for (int i = 0; i < n; i++)
+                {
+                    float a = i / (float)n * Mathf.PI * 2f + id;
+                    float fall = age * age * 0.07f * H;
+                    float sz = Mathf.Max(2f, 5f * s) * (1f - age * 0.6f);
+                    Box(new Rect(cx + Mathf.Cos(a) * rad - sz / 2f, cy + Mathf.Sin(a) * rad + fall - sz / 2f, sz, sz), new Color(c1.r, c1.g, c1.b, (1f - age / 0.9f) * 0.95f));
+                }
+                if (age < 0.12f) Box(new Rect(cx - 8f * s, cy - 8f * s, 16f * s, 16f * s), new Color(1f, 1f, 0.9f, 1f - age / 0.12f));
+            }
+            // confetti streaming down, swaying; it builds up over the first second
+            int count = Mathf.RoundToInt(110f * power * Mathf.Clamp01(since / 1.2f + 0.2f));
+            for (int i = 0; i < count; i++)
+            {
+                float h = Hash(i * 1.7f), h2 = Hash(i * 4.1f + 3f), h3 = Hash(i * 2.3f + 9f);
+                float y = ((T * (0.18f + 0.22f * h) + h2) % 1f) * (H + 30f * s) - 15f * s;
+                float x = h3 * W + Mathf.Sin(T * (1.5f + h) + i) * 22f * s;
+                float flip = Mathf.Abs(Mathf.Sin(T * (4f + h * 4f) + i));
+                Box(new Rect(x, y, 5f * s, Mathf.Max(1f, 7f * s * flip)), cols[i % cols.Length]);
+            }
         }
 
         bool JumpAhead(Racer p)
