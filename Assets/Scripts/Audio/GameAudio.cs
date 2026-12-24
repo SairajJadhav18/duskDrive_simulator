@@ -166,6 +166,7 @@ namespace DuskDrift
             world = w;
             player = w.Player;
             if (player != null) player.Impact += OnImpact;
+            lastOilHits = player.OilHits; oilT = -1f;
             lastLights = 0; lastCoins = player.Coins; lastLaps = player.LapsDone; lastShield = player.ShieldActive;
             lastFinished = player.Finished; lastRacing = w.CurrentPhase == RaceWorld.Phase.Racing; lastHeld = player.Held;
             turboWas = player.TurboTime; coinCombo = 0f;
@@ -192,6 +193,7 @@ namespace DuskDrift
             float master = muted ? 0f : 1f;
 
             UpdateMusic(dt, master);
+            UpdateMusicFx(dt, world != null && player != null && !Paused);
 
             bool live = world != null && player != null && !Paused;
             float sfxVol = SfxLevel * GameSettings.Sfx * master;
@@ -290,6 +292,52 @@ namespace DuskDrift
 
         float coinTimer;
 
+        // ---- music reacting to the race: slow motion in the air, faster in tunnels, a short tape wind-down on oil ----
+        AudioLowPassFilter musicLp;
+        float musicPitch = 1f, oilT = -1f;
+        int lastOilHits;
+        const float OilLen = 2.4f;
+
+        /// <summary>The pitch (and so tempo) factor for the music this frame, and how dull to make it.</summary>
+        void UpdateMusicFx(float dt, bool live)
+        {
+            float target = 1f, dull = 1f;
+            if (live)
+            {
+                // big-jump slow motion follows the game's own slow-motion factor, so music and game wind down together
+                float slow = Mathf.Clamp01((world.SlowMo - 0.45f) / 0.55f);
+                target *= Mathf.Lerp(0.55f, 1f, slow);
+                dull = Mathf.Min(dull, Mathf.Lerp(0.12f, 1f, slow));
+
+                // tunnels: up a little (about two semitones) while inside
+                int seg = Mathf.FloorToInt(player.Z / RoadTrack.SegLen);
+                if (world.Track.IsTunnel(world.Track.Wrap(seg))) target *= 1.12f;
+
+                // oil: a quick tape wind-down, a beat of dreamy low, then recover
+                if (player.OilHits != lastOilHits) { lastOilHits = player.OilHits; oilT = 0f; }
+                if (oilT >= 0f)
+                {
+                    oilT += dt;
+                    float u = oilT / OilLen;
+                    float dip = u < 0.22f ? Ease01(u / 0.22f) : (u < 0.45f ? 1f : 1f - Ease01((u - 0.45f) / 0.55f));
+                    target *= Mathf.Lerp(1f, 0.55f, dip);
+                    dull = Mathf.Min(dull, Mathf.Lerp(1f, 0.14f, dip));
+                    if (oilT >= OilLen) oilT = -1f;
+                }
+            }
+            else oilT = -1f;
+            // the slow-mo factor and the oil dip are already smooth; this only smooths the tunnel step and the pause
+            musicPitch = Mathf.MoveTowards(musicPitch, target, dt * 1.5f);
+            if (target < musicPitch) musicPitch = Mathf.MoveTowards(musicPitch, target, dt * 4f);
+            musicSrc.pitch = musicPitch;
+            if (musicLp == null) { musicLp = musicSrc.gameObject.AddComponent<AudioLowPassFilter>(); musicLp.lowpassResonanceQ = 0.8f; }
+            musicLp.cutoffFrequency = Mathf.Lerp(1800f, 22000f, dull * dull);
+            slowFactor = live ? Mathf.Lerp(0.6f, 1f, Mathf.Clamp01((world.SlowMo - 0.45f) / 0.55f)) : 1f;
+        }
+
+        static float Ease01(float u) { u = Mathf.Clamp01(u); return u * u * (3f - 2f * u); }
+        float slowFactor = 1f;
+
         void DriveLoops(float dt, float sfxVol)
         {
             var p = player;
@@ -297,7 +345,7 @@ namespace DuskDrift
             float throttle = Mathf.Clamp01(p.LastInput.Throttle);
 
             // engine: pitch follows the rev dial, louder under power
-            engine.pitch = Mathf.Lerp(0.95f, 3.1f, p.Engine.Rpm01);
+            engine.pitch = Mathf.Lerp(0.95f, 3.1f, p.Engine.Rpm01) * slowFactor;
             float eng = Mathf.Lerp(0.30f, 0.62f, throttle) * (p.Finished ? 0.5f : 1f);
             Drive(engine, eng * sfxVol, dt);
 

@@ -214,6 +214,7 @@ namespace DuskDrift
         void Restart()
         {
             paused = false;
+            world.SlowMo = 1f;
             world.Player.Input = new PlayerDriver();
             hud.bestRaceRecord = PlayerPrefs.GetFloat(BestRaceKey, -1f);
             raceSaved = false;
@@ -252,7 +253,12 @@ namespace DuskDrift
             if (world.Player.Finished && GameInput.ConfirmPressed()) { NextTrack(); return; }
             if (GameInput.PausePressed()) paused = !paused;
 
-            if (!paused) world.Step(Time.deltaTime);
+            // Big jump: the game drops into slow motion while the car is in the air and eases back on landing. Only in the live race:
+            // never during the countdown, after the finish, or while paused (a paused game never calls Step at all).
+            var pl = world.Player;
+            bool slow = pl.Airborne && world.CurrentPhase == RaceWorld.Phase.Racing && !pl.Finished;
+            world.SlowMo = Mathf.MoveTowards(world.SlowMo, slow ? 0.45f : 1f, Time.deltaTime * (slow ? 5f : 2.5f));
+            if (!paused) world.Step(Time.deltaTime * world.SlowMo);
             raceRenderer.Paused = paused;
             audio.Paused = paused;
             hud.paused = paused;

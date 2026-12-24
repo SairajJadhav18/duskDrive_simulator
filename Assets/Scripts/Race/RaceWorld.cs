@@ -42,6 +42,8 @@ namespace DuskDrift
         public float StartClock { get; private set; }
         public int LightsLit { get; private set; }
         public float Dt { get; private set; }
+        /// <summary>Game-speed factor for the big-jump slow motion (1 = normal). Set by GameBootstrap, which scales the dt it passes to Step; RaceTime counts game time, so lap times are unaffected.</summary>
+        public float SlowMo = 1f;
         public float Shake;                   // camera shake, decays
         public System.Random Rng;
         int finishedCount;
@@ -592,6 +594,7 @@ namespace DuskDrift
                 case HazardKind.Oil:
                     if (h.Owner == r || r.ShieldActive || r.SpinTime > 0f || r.HazardCooldown > 0f) return;
                     r.SpinTime = 1.1f;
+                    r.OilHits++;
                     r.Speed *= 0.75f;
                     r.HazardCooldown = 1.5f;
                     if (r.Drifting) { r.Drifting = false; r.DriftTime = 0f; }

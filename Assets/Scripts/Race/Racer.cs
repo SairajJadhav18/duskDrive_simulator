@@ -58,6 +58,7 @@ namespace DuskDrift
         public const float Gravity = 10500f;      // world units per second squared
         public const float MaxLaunch = 8200f;     // fastest climb a ramp can give
         public bool Airborne;
+        public int OilHits;                  // how many oil slicks this car has hit (the music reacts to the player's)
         public float Air;                        // height above the road under the car
         public float WorldY;                     // absolute height while airborne
         public float VY;
