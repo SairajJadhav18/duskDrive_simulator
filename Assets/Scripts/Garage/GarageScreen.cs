@@ -39,6 +39,9 @@ namespace DuskDrift
         bool swapped, dragging;
         GUIStyle title, badge, statLabel, statNum, cardName, cardType, button, hint, trackStyle, blurb;
         float s = -1f;
+        GUIStyle small, rightBig, rightSmall, noticeStyle, lockStyle, lockSmall;
+        string notice;
+        float noticeT;
 
         static readonly Color Accent = ThemePalette.Hex("#FFD166");
         static readonly Color Ink = ThemePalette.Hex("#FFF6E5");
@@ -99,6 +102,7 @@ namespace DuskDrift
                 var list = CarArtCatalog.ForClass((CarModel)i);
                 string saved = PlayerPrefs.GetString(PrefKey((CarModel)i), list[0]);
                 artIds[i] = CarArtCatalog.Resolve((CarModel)i, saved).Id;
+                if (!Progress.ModelOwned((CarModel)i, artIds[i])) artIds[i] = list[0];
             }
             BuildCar(ArtId);
         }
@@ -115,7 +119,7 @@ namespace DuskDrift
             if (cam != null)
             {
                 cam.orthographic = true;
-                cam.orthographicSize = 5f;
+                cam.orthographicSize = BaseSize;
                 cam.transform.position = new Vector3(0f, 0f, -10f);
                 cam.transform.rotation = Quaternion.identity;
                 cam.backgroundColor = ThemePalette.Hex("#141327");
@@ -171,12 +175,39 @@ namespace DuskDrift
             return t;
         }
 
+        bool Locked => !Progress.CarOwned(Car) || !Progress.ModelOwned(Car, ArtId);
+        int LockPrice => !Progress.CarOwned(Car) ? Progress.CarPrice(Car) : Progress.ModelPrice(Car, ArtId);
+
+        void Notice(string text) { notice = text; noticeT = 2.5f; }
+
+        /// <summary>Race with this car, or buy it first if it is still locked.</summary>
+        void Activate()
+        {
+            if (Locked)
+            {
+                bool ok = !Progress.CarOwned(Car) ? Progress.BuyCar(Car) : Progress.BuyModel(Car, ArtId);
+                if (ok) { GameAudio.Play(Sfx.Buy); Notice("UNLOCKED!"); }
+                else { GameAudio.Play(Sfx.Deny); Notice($"NEED {LockPrice - Progress.Wallet} MORE COINS"); }
+                return;
+            }
+            GameAudio.Play(Sfx.Click);
+            Selected?.Invoke(Car, ArtId, Level);
+        }
+
+        void BuyUpgrade(UpgradeKind u)
+        {
+            int price = Progress.UpgradePrice(Progress.UpgradeLevel(Car, u));
+            if (Progress.BuyUpgrade(Car, u)) { GameAudio.Play(Sfx.Buy); Notice(u.ToString().ToUpper() + " UPGRADED"); }
+            else { GameAudio.Play(Sfx.Deny); Notice($"NEED {price - Progress.Wallet} MORE COINS"); }
+        }
+
         void ChangeModel(int dir)
         {
+            GameAudio.Play(Sfx.Click);
             var list = CarArtCatalog.ForClass(Car);
             int i = System.Array.IndexOf(list, ArtId);
             artIds[(int)Car] = list[((i < 0 ? 0 : i) + dir + list.Length) % list.Length];
-            PlayerPrefs.SetString(PrefKey(Car), ArtId);
+            if (Progress.ModelOwned(Car, ArtId)) PlayerPrefs.SetString(PrefKey(Car), ArtId);
             spinT = 0f;
             swapped = false;
         }
@@ -190,12 +221,13 @@ namespace DuskDrift
         void PickCar(CarModel m)
         {
             if (m == Car && spinT < 0f) return;
+            GameAudio.Play(Sfx.Click);
             Car = m;
             spinT = 0f;
             swapped = false;
         }
 
-        void ChangeLevel(int dir) => Level = (LevelId)(((int)Level + dir + LevelThemes.Count) % LevelThemes.Count);
+        void ChangeLevel(int dir) { GameAudio.Play(Sfx.Click); Level = (LevelId)(((int)Level + dir + LevelThemes.Count) % LevelThemes.Count); }
 
         void Update()
         {
@@ -210,7 +242,7 @@ namespace DuskDrift
             if (hot >= 0) Level = (LevelId)hot;
             if (GameInput.ModelPrevPressed()) ChangeModel(-1);
             if (GameInput.ModelNextPressed()) ChangeModel(1);
-            if (GameInput.ConfirmPressed()) { Selected?.Invoke(Car, ArtId, Level); return; }
+            if (GameInput.ConfirmPressed()) { Activate(); return; }
             if (GameInput.BackPressed() && CanGoBack) { Back?.Invoke(); return; }
 
             // The 360 whip when the car changes, otherwise a slow showroom spin (or the mouse)
@@ -222,7 +254,6 @@ namespace DuskDrift
                 float prev = spinT - dt / 0.9f;
                 float ePrev = prev < 1f ? 1f - Mathf.Pow(1f - Mathf.Max(0f, prev), 3f) : 1f;
                 angle += 360f * (e - ePrev);
-                scale = 1f - 0.12f * Mathf.Sin(Mathf.Clamp01(spinT) * Mathf.PI);
                 if (!swapped && spinT >= 0.35f) { BuildCar(ArtId); swapped = true; }
                 if (spinT >= 1f) spinT = -1f;
             }
@@ -233,7 +264,34 @@ namespace DuskDrift
             int f = Mathf.RoundToInt(Mathf.Repeat(angle, 360f) / 5f) % CarArtCatalog.GarageFrames;
             if (frames != null) carSr.sprite = frames[f];
             carRoot.localScale = new Vector3(scale, scale, 1f);
+            carSr.color = Locked ? new Color(0.22f, 0.22f, 0.3f, 1f) : Color.white;
+            noticeT = Mathf.Max(0f, noticeT - dt);
         }
+
+        /// <summary>
+        /// Each time the vehicle changes the camera pushes in on the turntable while the car whips round and
+        /// swaps, then eases back out: a quick zoom in, a slower zoom out.
+        /// </summary>
+        void LateUpdate() => ApplyZoom();
+
+        void ApplyZoom()
+        {
+            if (cam == null) return;
+            float z = 0f;
+            if (spinT >= 0f && spinT < 1f)
+            {
+                float t = spinT;
+                float u = t < ZoomPeak ? t / ZoomPeak : 1f - (t - ZoomPeak) / (1f - ZoomPeak);
+                z = u * u * (3f - 2f * u);
+            }
+            float size = BaseSize - ZoomAmount * z;
+            cam.orthographicSize = size;
+            // aim at the car, not the middle of the room, so the push-in lands on it
+            float focus = 1f - size / BaseSize;
+            cam.transform.position = new Vector3(0f, carRoot.localPosition.y * focus, -10f);
+        }
+
+        const float BaseSize = 5f, ZoomAmount = 0.95f, ZoomPeak = 0.35f;
 
         // ---------------- interface ----------------
 
@@ -248,8 +306,8 @@ namespace DuskDrift
             };
             title = Make(78, TextAnchor.UpperLeft, FontStyle.BoldAndItalic);
             badge = Make(24, TextAnchor.MiddleCenter);
-            statLabel = Make(26, TextAnchor.LowerLeft);
-            statNum = Make(64, TextAnchor.LowerRight, FontStyle.BoldAndItalic);
+            statLabel = Make(24, TextAnchor.LowerLeft);
+            statNum = Make(46, TextAnchor.LowerRight, FontStyle.BoldAndItalic);
             cardName = Make(24, TextAnchor.UpperLeft);
             cardType = Make(18, TextAnchor.UpperLeft, FontStyle.Normal);
             button = Make(40, TextAnchor.MiddleCenter, FontStyle.BoldAndItalic);
@@ -257,6 +315,20 @@ namespace DuskDrift
             trackStyle = Make(30, TextAnchor.MiddleLeft);
             blurb = Make(22, TextAnchor.UpperLeft, FontStyle.Normal);
             blurb.wordWrap = true;
+            small = Make(20, TextAnchor.MiddleCenter);
+            rightBig = Make(44, TextAnchor.MiddleRight, FontStyle.BoldAndItalic);
+            rightSmall = Make(20, TextAnchor.MiddleRight);
+            noticeStyle = Make(44, TextAnchor.MiddleCenter, FontStyle.BoldAndItalic);
+            lockStyle = Make(30, TextAnchor.MiddleCenter, FontStyle.BoldAndItalic);
+            lockSmall = Make(20, TextAnchor.MiddleCenter);
+        }
+
+        static void DrawStar(Rect r, bool on)
+        {
+            var old = GUI.color;
+            GUI.color = on ? Color.white : new Color(0f, 0f, 0f, 0.5f);
+            GUI.DrawTexture(r, UiKit.Tex("star", ResultsArt.Star));
+            GUI.color = old;
         }
 
         static void Box(Rect r, Color c)
@@ -288,7 +360,7 @@ namespace DuskDrift
         {
             Styles();
             float W = Screen.width, H = Screen.height;
-            var spec = CarSpec.Get(Car);
+            var spec = CarSpec.Upgraded(Car);
             var e = Event.current;
 
             // Drag the car round
@@ -325,6 +397,11 @@ namespace DuskDrift
             var theme = LevelThemes.Get(Level);
             Label(new Rect(left.xMax + 18f * s, left.y, 400f * s, left.height), theme.name, trackStyle, Ink);
             Label(new Rect(x0 + 4f * s, left.yMax + 6f * s, 520f * s, 30f * s), $"{(int)Level + 1}/3  ·  {TrackBlurb[(int)Level]}", cardType, new Color(1f, 1f, 1f, 0.75f));
+            int stars = Progress.Stars(Level);
+            for (int i = 0; i < 3; i++)
+                DrawStar(new Rect(right.x - (3 - i) * 34f * s - 8f * s, left.y + 10f * s, 32f * s, 32f * s), i < stars);
+            Label(new Rect(x0 + 4f * s, left.yMax + 34f * s, 560f * s, 30f * s),
+                stars >= 3 ? "ALL 3 STARS!" : $"NEXT STAR: {Progress.StarRule(stars + 1).ToUpper()}", cardType, stars >= 3 ? Accent : new Color(1f, 0.9f, 0.5f, 0.9f));
             if (trackL) ChangeLevel(-1);
             if (trackR) ChangeLevel(1);
 
@@ -338,12 +415,12 @@ namespace DuskDrift
             bool modelL = UiKit.IconButton(mLeft, Glyph.Left, ButtonSkin.Orange, k);
             bool modelR = UiKit.IconButton(mRight, Glyph.Right, ButtonSkin.Orange, k);
             var mid = new GUIStyle(trackStyle) { alignment = TextAnchor.MiddleCenter };
-            Label(new Rect(mLeft.xMax, my + 2f * s, mw - 112f * s, 52f * s), art != null ? $"{art.DisplayName}  ·  {art.Body}  {mi + 1}/{models.Length}" : "", mid, Ink);
+            Label(new Rect(mLeft.xMax, my + 2f * s, mw - 112f * s, 52f * s), art != null ? $"{art.DisplayName}  ·  {art.Body}  {mi + 1}/{models.Length}" + (Progress.ModelOwned(Car, ArtId) ? "" : $"  ·  LOCKED {Progress.ModelPrice(Car, ArtId)}") : "", mid, Ink);
             if (modelL) ChangeModel(-1);
             if (modelR) ChangeModel(1);
 
             // ---- right: stat sheet ----
-            float pw = 500f * s, px = W - pw - 48f * s, py = 110f * s, rowH = 116f * s;
+            float pw = 500f * s, px = W - pw - 48f * s, py = 110f * s, rowH = 90f * s;
             UiKit.Panel(new Rect(px, py, pw, rowH * 5f + 70f * s), k);
             Label(new Rect(px + 46f * s, py + 30f * s, pw, 40f * s), "SPECS", cardName, Accent);
             string[] names = { "SPEED", "BRAKING", "TRACTION", "POWER", "WEIGHT" };
@@ -351,16 +428,72 @@ namespace DuskDrift
             for (int i = 0; i < 5; i++)
             {
                 float ry = py + 56f * s + i * rowH;
-                Label(new Rect(px + 50f * s, ry, 300f * s, 70f * s), names[i], statLabel, new Color(1f, 1f, 1f, 0.8f));
-                Label(new Rect(px, ry, pw - 50f * s, 76f * s), Mathf.RoundToInt(vals[i] * 10f).ToString(), statNum, Ink);
-                UiKit.Bar(new Rect(px + 46f * s, ry + 76f * s, pw - 92f * s, 30f * s), vals[i] / 10f, BarColors[i], k * 0.5f);
+                Label(new Rect(px + 50f * s, ry, 300f * s, 52f * s), names[i], statLabel, new Color(1f, 1f, 1f, 0.8f));
+                Label(new Rect(px, ry, pw - 50f * s, 56f * s), Mathf.RoundToInt(vals[i] * 10f).ToString(), statNum, Ink);
+                UiKit.Bar(new Rect(px + 46f * s, ry + 58f * s, pw - 92f * s, 24f * s), vals[i] / 10f, BarColors[i], k * 0.5f);
             }
+
+            // ---- wallet ----
+            var coinTex = UiKit.Tex("coin", ResultsArt.Coin);
+            GUI.DrawTexture(new Rect(px + pw - 330f * s, 38f * s, 48f * s, 48f * s), coinTex);
+            Label(new Rect(px + pw - 270f * s, 34f * s, 270f * s, 56f * s), Progress.Wallet.ToString("N0"), rightBig, Accent);
+
+            // ---- tune-up ----
+            float uy = py + rowH * 5f + 70f * s + 14f * s;
+            UiKit.Panel(new Rect(px, uy, pw, 232f * s), k);
+            Label(new Rect(px + 46f * s, uy + 24f * s, pw, 34f * s), "TUNE-UP", cardName, Accent);
+            if (!Progress.CarOwned(Car))
+                Label(new Rect(px + 46f * s, uy + 80f * s, pw - 92f * s, 100f * s), "Unlock this car to tune it.", blurb, new Color(1f, 1f, 1f, 0.8f));
+            else
+            {
+                string[] upNames = { "ENGINE", "BRAKES", "TYRES" };
+                for (int i = 0; i < 3; i++)
+                {
+                    var u = (UpgradeKind)i;
+                    int lv = Progress.UpgradeLevel(Car, u);
+                    float ry = uy + 64f * s + i * 54f * s;
+                    Label(new Rect(px + 50f * s, ry, 150f * s, 44f * s), upNames[i], cardName, Ink);
+                    for (int pip = 0; pip < Progress.MaxUpgrade; pip++)
+                        Box(new Rect(px + 190f * s + pip * 40f * s, ry + 12f * s, 34f * s, 20f * s), pip < lv ? BarColors[3] : new Color(1f, 1f, 1f, 0.15f));
+                    var br = new Rect(px + pw - 46f * s - 190f * s, ry, 190f * s, 44f * s);
+                    if (lv >= Progress.MaxUpgrade) Label(br, "MAX", small, Accent);
+                    else
+                    {
+                        int price = Progress.UpgradePrice(lv);
+                        if (UiKit.Button(br, "UPGRADE  " + price, small, Progress.CanAfford(price) ? ButtonSkin.Orange : ButtonSkin.Steel, k * 0.5f, Ink)) BuyUpgrade(u);
+                    }
+                }
+            }
+
+            // ---- left column: today's challenges and the next unlock ----
+            float lx = 48f * s, ly = 470f * s;
+            UiKit.Panel(new Rect(lx, ly, 560f * s, 236f * s), k);
+            Label(new Rect(lx + 46f * s, ly + 22f * s, 400f * s, 34f * s), "TODAY'S CHALLENGES", cardName, Accent);
+            var dailies = Progress.Daily();
+            for (int i = 0; i < dailies.Length; i++)
+            {
+                var d = dailies[i];
+                float ry = ly + 64f * s + i * 54f * s;
+                Color c = d.Done ? new Color(0.5f, 0.95f, 0.5f) : Ink;
+                Label(new Rect(lx + 50f * s, ry, 400f * s, 44f * s), d.Text, cardType, c);
+                Label(new Rect(lx + 360f * s, ry, 150f * s, 44f * s), d.Done ? "DONE" : "+" + d.Reward, rightSmall, d.Done ? c : Accent);
+            }
+            if (Progress.NextUnlock(out string nextName, out int nextPrice))
+            {
+                float ny = ly + 252f * s;
+                Label(new Rect(lx + 4f * s, ny, 540f * s, 30f * s), $"NEXT UNLOCK:  {nextName}", cardName, Ink);
+                UiKit.Inset(new Rect(lx, ny + 36f * s, 560f * s, 40f * s), k);
+                UiKit.Bar(new Rect(lx + 12f * s, ny + 44f * s, 536f * s, 24f * s), Mathf.Clamp01(Progress.Wallet / (float)nextPrice), Accent, k * 0.5f);
+                Label(new Rect(lx, ny + 36f * s, 548f * s, 40f * s), $"{Mathf.Min(Progress.Wallet, nextPrice)} / {nextPrice}", rightSmall, Ink);
+            }
+            if (noticeT > 0f)
+                Label(new Rect(W * 0.5f - 400f * s, H * 0.2f, 800f * s, 60f * s), notice, noticeStyle, new Color(1f, 0.9f, 0.4f, Mathf.Clamp01(noticeT)));
 
             // ---- bottom: car cards ----
             float cw = 330f * s, ch = 150f * s, cy = H - ch - 40f * s, cx = 48f * s;
             for (int i = 0; i < CarSpec.Count; i++)
             {
-                var cs = CarSpec.Get((CarModel)i);
+                var cs = CarSpec.Upgraded((CarModel)i);
                 var r = new Rect(cx + i * (cw + 16f * s), cy, cw, ch);
                 bool sel = (int)Car == i;
                 UiKit.Nine(r, UiKit.ButtonTex(sel ? ButtonSkin.Orange : ButtonSkin.Steel), UiArt.ButtonSize, UiArt.ButtonBorder, k, Color.white);
@@ -369,6 +502,12 @@ namespace DuskDrift
                 Label(new Rect(r.x + 140f * s, r.y + 30f * s, 175f * s, 30f * s), cs.name.Replace("MONSTER ", ""), cardName, sel ? Accent : Ink);
                 Label(new Rect(r.x + 140f * s, r.y + 64f * s, 160f * s, 30f * s), cs.type, cardType, new Color(1f, 1f, 1f, 0.75f));
                 Label(new Rect(r.x + 140f * s, r.y + 94f * s, 160f * s, 30f * s), $"TOP {Mathf.RoundToInt(cs.TopSpeed * 0.024f)} km/h", cardType, new Color(1f, 1f, 1f, 0.75f));
+                if (!Progress.CarOwned((CarModel)i))
+                {
+                    Box(r, new Color(0f, 0f, 0.05f, 0.55f));
+                    Label(new Rect(r.x, r.y + 38f * s, r.width, 40f * s), "LOCKED", lockStyle, Accent);
+                    Label(new Rect(r.x, r.y + 80f * s, r.width, 36f * s), Progress.CarPrice((CarModel)i) + " COINS", lockSmall, Ink);
+                }
                 if (Clicked(r)) PickCar((CarModel)i);
             }
 
@@ -376,7 +515,9 @@ namespace DuskDrift
             float pulse = 1f + 0.025f * Mathf.Sin(Time.unscaledTime * 4f);
             var selBase = new Rect(W - 408f * s, H - 170f * s, 360f * s, 110f * s);
             var sel2 = new Rect(selBase.center.x - selBase.width * pulse / 2f, selBase.center.y - selBase.height * pulse / 2f, selBase.width * pulse, selBase.height * pulse);
-            if (UiKit.Button(sel2, "SELECT  >", button, ButtonSkin.Green, k, ThemePalette.Hex("#FFF6E5"))) { Selected?.Invoke(Car, ArtId, Level); return; }
+            string selText = Locked ? "BUY  " + LockPrice : "SELECT  >";
+            var selSkin = !Locked ? ButtonSkin.Green : (Progress.CanAfford(LockPrice) ? ButtonSkin.Orange : ButtonSkin.Steel);
+            if (UiKit.Button(sel2, selText, button, selSkin, k, ThemePalette.Hex("#FFF6E5"))) { Activate(); return; }
 
             Label(new Rect(0, H - 34f * s, W, 30f * s),
                 "A/D or click a card: change car  ·  Q/E: change model  ·  W/S: change track  ·  drag: turn the car  ·  ENTER: race" + (CanGoBack ? "  ·  ESC: back" : ""),

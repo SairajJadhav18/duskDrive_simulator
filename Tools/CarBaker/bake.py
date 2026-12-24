@@ -19,7 +19,7 @@ OUT = os.path.join(REPO, 'Assets', 'Resources', 'Cars')
 CATALOG = os.path.join(REPO, 'Assets', 'Scripts', 'Art', 'CarArtCatalog.cs')
 
 RACE_YAWS = [0, 6, -6, 12, -12, 18, -18, 24, -24, 32, -32, 40, -40, 50, -50, 65, -65, 90, -90, 120, -120, 150, -150, 180]
-RACE_PX, RACE_METERS, RACE_ANCHOR, RACE_PITCH = 256, 6.0, 0.2, 24
+RACE_PX, RACE_METERS, RACE_ANCHOR, RACE_PITCH = 256, 6.0, 0.2, 9     # low camera behind the car, like the intro; no baked shadow (the game draws a soft one)
 GARAGE_YAWS = list(range(0, 360, 5))
 GARAGE_PX, GARAGE_METERS, GARAGE_ANCHOR, GARAGE_PITCH = 320, 6.0, 0.3, 30
 GARAGE_COLS = 12
@@ -53,14 +53,14 @@ CARS = {
     'rally_minivan_pacoca': ('traffic', '#C8C8C8'),
 }
 
-def main(models_dir):
+def main(models_dir, race_only=False):
     os.makedirs(OUT, exist_ok=True)
     jobs = []
     for cid, (role, _) in CARS.items():
         yaws = RACE_YAWS if role != 'traffic' else [0]
         wheel, rim = WHEELS.get(cid, (None, None))
-        jobs.append(dict(id=cid, tag='race', size=RACE_PX * 2, meters=RACE_METERS, anchor=RACE_ANCHOR, pitch=RACE_PITCH, yaws=yaws, wheel=wheel, rim=rim))
-        if role == 'player':
+        jobs.append(dict(id=cid, tag='race', size=RACE_PX * 2, meters=RACE_METERS, anchor=RACE_ANCHOR, pitch=RACE_PITCH, yaws=yaws, wheel=wheel, rim=rim, noshadow=True, rear=(cid == 'rally_coupe_redemoinho')))
+        if role == 'player' and not race_only:
             jobs.append(dict(id=cid, tag='garage', size=GARAGE_PX * 2, meters=GARAGE_METERS, anchor=GARAGE_ANCHOR, pitch=GARAGE_PITCH, yaws=GARAGE_YAWS, wheel=wheel, rim=rim))
     tmp = tempfile.mkdtemp()
     jf = os.path.join(tmp, 'jobs.json'); json.dump(jobs, open(jf, 'w'))
@@ -74,7 +74,7 @@ def main(models_dir):
         for i in range(n):
             sheet.paste(smooth(Image.open(os.path.join(tmp, f'{cid}_race_{i}.png')), RACE_PX), (i * RACE_PX, 0))
         sheet.save(os.path.join(OUT, cid + '_race.bytes'), 'PNG', optimize=True)
-        if role == 'player':
+        if role == 'player' and not race_only:
             rows_n = (len(GARAGE_YAWS) + GARAGE_COLS - 1) // GARAGE_COLS
             g = Image.new('RGBA', (GARAGE_PX * GARAGE_COLS, GARAGE_PX * rows_n))
             for i in range(len(GARAGE_YAWS)):
@@ -105,4 +105,4 @@ namespace DuskDrift
     print('baked', len(CARS), 'cars into', OUT)
 
 if __name__ == '__main__':
-    main(sys.argv[1])
+    main(sys.argv[1], 'race' in sys.argv[2:])

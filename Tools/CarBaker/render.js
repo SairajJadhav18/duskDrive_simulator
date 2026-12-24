@@ -26,7 +26,7 @@ const server = http.createServer((req, res) => {
   fs.mkdirSync(outDir, { recursive: true });
   for (const j of jobs) {
     const views = j.yaws.map(y => ({ yaw: y, pitch: j.pitch }));
-    const r = await page.evaluate(([u, v, s, m, a, w, c]) => window.renderCar(u, v, s, m, a, w, c), [`models/${j.id}.glb`, views, j.size, j.meters, j.anchor, j.wheel || null, j.rim || null]);
+    const r = await page.evaluate(([u, v, s, m, a, w, c, rr, ns]) => window.renderCar(u, v, s, m, a, w, c, rr, ns), [`models/${j.id}.glb`, views, j.size, j.meters, j.anchor, j.wheel || null, j.rim || null, !!j.rear, !!j.noshadow]);
     r.frames.forEach((d, i) => fs.writeFileSync(path.join(outDir, `${j.id}_${j.tag}_${i}.png`), Buffer.from(d.split(',')[1], 'base64')));
     fs.writeFileSync(path.join(outDir, `${j.id}.json`), JSON.stringify({ size: r.size }));
     console.log(j.id, j.tag, r.frames.length, 'frames');

@@ -4,7 +4,7 @@ namespace DuskDrift
 {
     /// <summary>
     /// Paints the lit garage behind the car-select turntable: back wall with a roller door, neon strip lights,
-    /// tyre stacks and a tool cabinet, a tiled floor in perspective, spotlights and the turntable itself.
+    /// tyre stacks, a workbench and a tool cabinet, a tiled floor in perspective, spotlights and the turntable itself.
     /// 320 x 180 pixels, shown with point filtering.
     /// </summary>
     public static class GarageArt
@@ -92,6 +92,53 @@ namespace DuskDrift
             foreach (var ry in rows) Rect(0, (int)ry, W - 1, (int)ry, new Color(grid.r, grid.g, grid.b, 0.55f));
             Rect(0, FloorY - 1, W - 1, FloorY, Hx("#4A4570"));
 
+            // Workbench against the wall beside the tyres: pegboard of tools above, a worn wooden top with a vice,
+            // a toolbox, an oil can and a spanner, and a lower shelf with a bottle jack
+            {
+                Color peg = Hx("#2C2A44"), pegDot = Hx("#1B1A2E"), steel = Hx("#8C8FA8"), steelDk = Hx("#5A5D78");
+                Color wood = Hx("#9A6B3F"), woodHi = Hx("#B98650"), woodDk = Hx("#5C3A1E"), leg = Hx("#3F3A5C"), legDk = Hx("#25223B");
+                int bx0 = 62, bx1 = 95, top = FloorY + 16;
+                // pegboard on the wall with hung tools
+                Rect(bx0, FloorY + 24, bx1, FloorY + 46, peg);
+                Rect(bx0, FloorY + 46, bx1, FloorY + 46, Hx("#4A4570"));
+                for (int y = FloorY + 26; y < FloorY + 46; y += 4) for (int x = bx0 + 2; x < bx1; x += 4) Set(x, y, pegDot);
+                Rect(bx0 + 3, FloorY + 32, bx0 + 4, FloorY + 43, steel);                       // spanner
+                Rect(bx0 + 2, FloorY + 42, bx0 + 5, FloorY + 44, steel); Set(bx0 + 3, FloorY + 43, peg);
+                Rect(bx0 + 9, FloorY + 31, bx0 + 9, FloorY + 42, woodDk);                      // hammer
+                Rect(bx0 + 7, FloorY + 40, bx0 + 12, FloorY + 43, steelDk);
+                Rect(bx0 + 16, FloorY + 30, bx0 + 17, FloorY + 41, Hx("#D1414F"));            // pliers
+                Rect(bx0 + 15, FloorY + 40, bx0 + 18, FloorY + 43, steelDk);
+                Rect(bx0 + 22, FloorY + 29, bx0 + 28, FloorY + 40, Hx("#4CC9F0"));            // tape measure
+                Rect(bx0 + 23, FloorY + 30, bx0 + 27, FloorY + 39, Hx("#2A8FB3"));
+                Rect(bx0 + 29, FloorY + 28, bx0 + 31, FloorY + 42, steel);                     // screwdrivers
+                Rect(bx0 + 29, FloorY + 28, bx0 + 31, FloorY + 33, Hx("#FFD166"));
+                Rect(bx0 - 1, FloorY + 23, bx1 + 1, FloorY + 23, Hx("#100F1F"));
+                // floor shadow and legs (front legs reach lower on the floor, back legs sit on the wall line)
+                Ellipse((bx0 + bx1) / 2f + 1f, FloorY - 1.5f, 18f, 4.2f, new Color(0f, 0f, 0f, 0.4f));
+                Rect(bx0 + 2, FloorY + 2, bx0 + 3, top - 3, legDk); Rect(bx1 - 3, FloorY + 2, bx1 - 2, top - 3, legDk);      // back legs
+                Rect(bx0, FloorY - 3, bx0 + 1, top - 4, leg); Rect(bx1 - 1, FloorY - 3, bx1, top - 4, leg);                  // front legs
+                Rect(bx0 + 1, FloorY + 3, bx1 - 1, FloorY + 5, woodDk);                                                      // lower shelf
+                Rect(bx0 + 1, FloorY + 6, bx1 - 1, FloorY + 6, new Color(0f, 0f, 0f, 0.35f));
+                // top: front face, then the lit surface
+                Rect(bx0 - 1, top - 3, bx1 + 1, top - 1, woodDk);
+                Rect(bx0 - 1, top, bx1 + 1, top + 3, wood);
+                Rect(bx0 - 1, top + 3, bx1 + 1, top + 3, woodHi);
+                for (int x = bx0 + 3; x < bx1; x += 7) Set(x, top + 1, woodDk);
+                // on the shelf: a bottle jack and a jerry can
+                Rect(bx0 + 4, FloorY + 6, bx0 + 9, FloorY + 12, Hx("#D1414F")); Rect(bx0 + 5, FloorY + 12, bx0 + 8, FloorY + 14, steel);
+                Rect(bx1 - 12, FloorY + 6, bx1 - 5, FloorY + 14, Hx("#E0A82E")); Rect(bx1 - 10, FloorY + 14, bx1 - 8, FloorY + 15, steelDk);
+                Rect(bx1 - 11, FloorY + 10, bx1 - 6, FloorY + 11, Hx("#B5841C"));
+                // on the top: vice, toolbox, oil can, spanner
+                Rect(bx0 + 1, top + 4, bx0 + 8, top + 8, steelDk); Rect(bx0 + 1, top + 8, bx0 + 8, top + 8, steel); Rect(bx0 + 8, top + 5, bx0 + 11, top + 6, steel);
+                Rect(bx0 + 12, top + 4, bx0 + 23, top + 9, Hx("#B8323F")); Rect(bx0 + 12, top + 9, bx0 + 23, top + 9, Hx("#E8656F"));
+                Rect(bx0 + 16, top + 10, bx0 + 19, top + 10, steel); Rect(bx0 + 12, top + 6, bx0 + 23, top + 6, Hx("#6E1F28"));
+                Rect(bx0 + 26, top + 4, bx0 + 29, top + 8, Hx("#4CC9F0")); Rect(bx0 + 27, top + 9, bx0 + 28, top + 10, steel); Rect(bx0 + 29, top + 8, bx0 + 31, top + 8, steel);
+                Rect(bx0 + 23, top + 4, bx0 + 26, top + 4, steel);
+                for (int i = 0; i < 6; i++) Set(bx1 - 9 + i, top + 4 + (i % 2), steel);                                      // spanner lying flat
+                // neon bounce on the right edge, like the tyres
+                for (int y = top - 3; y <= top + 3; y++) Set(bx1 + 1, y, new Color(0.37f, 0.85f, 0.94f, 0.5f));
+            }
+
             // Tyre stacks (left): each tyre is a short cylinder lying flat, drawn bottom to top so the upper ones
             // sit on the lower ones. The side is the rounded tread: lit from the upper left, bulging in the middle,
             // with a dark crease where two tyres meet and fine diagonal sipes. Only the top tyre shows its sidewall,
@@ -147,7 +194,7 @@ namespace DuskDrift
                 Ellipse(cx, top - 1.2f, rx * 0.52f, ry * 0.4f, Hx("#050508"));
             }
             // back stack (4 high) then the front one (3 high), plus one tyre lying on the floor in front
-            float[] stackX = { 50f, 26f };
+            float[] stackX = { 46f, 22f };
             int[] stackN = { 4, 3 };
             float[] stackY = { FloorY + 5f, FloorY + 1f };
             for (int st = 0; st < 2; st++)

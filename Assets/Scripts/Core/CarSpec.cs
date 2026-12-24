@@ -20,20 +20,24 @@ namespace DuskDrift
         public float wheelHalfWidth, rearAxleY, tailY;   // where skid marks and the boost flame appear
 
         // Garage stat bars (0-10), derived from the real numbers so the sheet never lies.
-        public float SpeedStat => Stat(maxSpeed, 10f, 20f);
-        public float BrakingStat => Stat(brakeForce, 12f, 34f);
+        public float SpeedStat => Stat(maxSpeed, 10f, 22f);
+        public float BrakingStat => Stat(brakeForce, 12f, 38f);
         public float TractionStat => 0.6f * Stat(grip, 0.96f, 0.80f) + 0.4f * Stat(offRoadSpeedMultiplier, 0.4f, 0.9f);
-        public float PowerStat => Stat(acceleration, 14f, 30f);
+        public float PowerStat => Stat(acceleration, 14f, 33f);
         public float WeightStat => Stat(mass, 0.5f, 2.2f);
 
         static float Stat(float v, float lo, float hi) => Mathf.Clamp(Mathf.InverseLerp(lo, hi, v) * 10f, 0.5f, 10f);
 
         // ---------- chase-view driving numbers (world units: the road is 2000 wide, a segment is 200 long) ----------
 
+        /// <summary>GAME PACE: scales every car's top speed, traffic speeds and the bend reference together. 1 = original, lower = slower.</summary>
+        public const float PaceScale = 0.85f;
+        /// <summary>World units per second per point of maxSpeed (before PaceScale).</summary>
+        public const float UnitsPerSpeed = 650f;
         /// <summary>Speed that the bend physics is measured against (the racecar's top speed).</summary>
-        public const float ReferenceSpeed = 19f * 650f;
+        public const float ReferenceSpeed = 19f * UnitsPerSpeed * PaceScale;
         /// <summary>Top speed in world units per second.</summary>
-        public float TopSpeed => maxSpeed * 650f;
+        public float TopSpeed => maxSpeed * UnitsPerSpeed * PaceScale;
         public float Accel => acceleration * 150f;
         public float Brake => brakeForce * 420f;
         /// <summary>Sideways speed at full lock and full speed, in road half-widths per second.</summary>
@@ -44,6 +48,21 @@ namespace DuskDrift
         public float Width => model == CarModel.Truck ? 0.40f : (model == CarModel.DuneBuggy ? 0.36f : 0.34f);
         /// <summary>How hard potholes hit (1 = full).</summary>
         public float BumpFeel => model == CarModel.Racecar ? 1f : (model == CarModel.DuneBuggy ? 0.3f : 0.45f);
+
+        /// <summary>The car as the player has tuned it in the garage: each of the three upgrades has three levels.</summary>
+        public static CarSpec Upgraded(CarModel m)
+        {
+            var c = Get(m);
+            int engine = Progress.UpgradeLevel(m, UpgradeKind.Engine);
+            int brakes = Progress.UpgradeLevel(m, UpgradeKind.Brakes);
+            int tyres = Progress.UpgradeLevel(m, UpgradeKind.Tyres);
+            c.acceleration *= 1f + 0.06f * engine;
+            c.maxSpeed *= 1f + 0.025f * engine;
+            c.brakeForce *= 1f + 0.08f * brakes;
+            c.grip -= 0.012f * tyres;                        // lower grip number = holds the road better
+            c.offRoadSpeedMultiplier = Mathf.Min(0.95f, c.offRoadSpeedMultiplier + 0.04f * tyres);
+            return c;
+        }
 
         public static CarSpec Get(CarModel m)
         {

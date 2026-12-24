@@ -22,6 +22,9 @@ namespace DuskDrift
 
         Camera cam;
         GarageScreen garage;
+        MenuScreens menus;
+        Cutscene cut;
+        GameAudio audio;
         RaceWorld world;
         RaceFrame frame;
         RaceRenderer raceRenderer;
@@ -30,7 +33,7 @@ namespace DuskDrift
         CarModel car = CarModel.Racecar;
         string carArt;
         LevelId level = LevelId.Beach;
-        bool inGarage, paused;
+        bool inGarage, inTitle, paused;
         int shownAt = -1;
 
         /// <summary>
@@ -54,6 +57,7 @@ namespace DuskDrift
         void Awake()
         {
             SharpRendering();
+            GameSettings.Apply();
             Application.targetFrameRate = 60;
             cam = Camera.main;
             if (cam == null)
@@ -63,26 +67,74 @@ namespace DuskDrift
             }
             cam.orthographic = true;
             cam.clearFlags = CameraClearFlags.SolidColor;
+            audio = GameAudio.Create();
 
             garage = new GameObject("Garage Screen").AddComponent<GarageScreen>();
             garage.Init(cam);
-            garage.Selected = (c, a, l) => { car = c; carArt = a; level = l; BuildRace(); };
-            garage.Back = () => { if (world != null) ShowRace(); };
-            ShowGarage();
+            cut = new GameObject("Cutscene").AddComponent<Cutscene>();
+            garage.Selected = (c, a, l) => { if (cut.Busy) return; cut.Run(() => { car = c; carArt = a; level = l; BuildRace(); }); };
+            garage.Back = () => { if (world != null) ShowRace(); else ShowTitle(); };
+
+            menus = new GameObject("Menus").AddComponent<MenuScreens>();
+            menus.OnPlay = PlayPressed;
+            menus.OnStory = StoryPressed;
+            menus.OnQuit = QuitGame;
+            ShowTitle();
+        }
+
+        // PLAY: the story plays once, the first time; after that straight to the garage. STORY on the title replays it.
+        void PlayPressed()
+        {
+            if (cut.Busy) return;
+            cut.Run(() =>
+            {
+                menus.HideAll();
+                if (PlayerPrefs.GetInt(Cutscene.IntroSeenKey, 0) == 0) cut.PlayIntro(ShowGarage);
+                else ShowGarage();
+            });
+        }
+
+        void StoryPressed()
+        {
+            if (cut.Busy) return;
+            cut.Run(() => { menus.HideAll(); cut.PlayIntro(ShowTitle); });
+        }
+
+        void ShowTitle()
+        {
+            inTitle = true; inGarage = false; paused = false;
+            garage.Hide();
+            if (raceRoot != null) raceRoot.SetActive(false);
+            cam.backgroundColor = ThemePalette.Hex("#1A0B2E");
+            menus.ShowTitle();
+        }
+
+        void QuitGame()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
         }
 
         void ShowGarage()
         {
+            inTitle = false;
             inGarage = true;
+            audio.Unbind();
+            audio.Paused = false;
+            GameAudio.PlayMusic(MusicId.Menu);
             if (raceRoot != null) raceRoot.SetActive(false);
-            garage.Show(world != null, car, level);
+            garage.Show(true, car, level);
         }
 
         void ShowRace()
         {
-            inGarage = false;
+            inGarage = false; inTitle = false;
             shownAt = Time.frameCount;      // ignore the key that closed the garage
             garage.Hide();
+            if (world != null) { audio.Bind(world); GameAudio.PlayMusic(level == LevelId.Beach ? MusicId.Beach : (level == LevelId.Sand ? MusicId.Dunes : MusicId.Castle)); }
             if (raceRoot != null) raceRoot.SetActive(true);
             if (raceRenderer != null && raceRenderer.Frame != null)
             {
@@ -122,7 +174,7 @@ namespace DuskDrift
                 };
                 world.AddRacer(r, i);
             }
-            var playerSpec = CarSpec.Get(car);
+            var playerSpec = CarSpec.Upgraded(car);
             var player = new Racer
             {
                 Name = playerName, IsPlayer = true, Spec = playerSpec, ArtId = carArt, Color = ThemePalette.Hex("#FFD166"),
@@ -146,7 +198,10 @@ namespace DuskDrift
             hud.OnContinue = NextTrack;
             hud.OnGarage = () => { paused = false; ShowGarage(); };
             hud.OnResume = () => paused = false;
+            hud.OnSettings = () => { hud.menuOpen = true; menus.OpenSettings(() => hud.menuOpen = false); };
+            hud.OnMainMenu = () => { menus.HideAll(); ShowTitle(); };
             raceSaved = false;
+            hud.reward = null;
 
             world.StartRace();
             ShowRace();
@@ -159,22 +214,34 @@ namespace DuskDrift
         void Restart()
         {
             paused = false;
+            world.SlowMo = 1f;
             world.Player.Input = new PlayerDriver();
             hud.bestRaceRecord = PlayerPrefs.GetFloat(BestRaceKey, -1f);
             raceSaved = false;
+            hud.reward = null;
             world.StartRace();
+            audio.Bind(world);
         }
 
         void NextTrack()
         {
+            if (cut.Busy) return;
             paused = false;
-            level = (LevelId)(((int)level + 1) % LevelThemes.Count);
-            BuildRace();
+            var next = (LevelId)(((int)level + 1) % LevelThemes.Count);
+            // a short story card between levels, then the next race
+            cut.Run(() =>
+            {
+                audio.Unbind();
+                if (raceRoot != null) raceRoot.SetActive(false);
+                level = next;
+                cut.PlayCard(next, BuildRace);
+            });
         }
 
         void Update()
         {
-            if (inGarage || world == null) return;
+            if (inGarage || inTitle || world == null || cut.Active) return;
+            if (menus.Active || Time.frameCount - menus.ClosedAt <= 1) { raceRenderer.Paused = paused; hud.paused = paused; return; }
             if (Time.frameCount == shownAt) { world.Step(Time.deltaTime); return; }
 
             if (GameInput.GaragePressed()) { paused = false; ShowGarage(); return; }
@@ -186,8 +253,14 @@ namespace DuskDrift
             if (world.Player.Finished && GameInput.ConfirmPressed()) { NextTrack(); return; }
             if (GameInput.PausePressed()) paused = !paused;
 
-            if (!paused) world.Step(Time.deltaTime);
+            // Big jump: the game drops into slow motion while the car is in the air and eases back on landing. Only in the live race:
+            // never during the countdown, after the finish, or while paused (a paused game never calls Step at all).
+            var pl = world.Player;
+            bool slow = pl.Airborne && world.CurrentPhase == RaceWorld.Phase.Racing && !pl.Finished;
+            world.SlowMo = Mathf.MoveTowards(world.SlowMo, slow ? 0.45f : 1f, Time.deltaTime * (slow ? 5f : 2.5f));
+            if (!paused) world.Step(Time.deltaTime * world.SlowMo);
             raceRenderer.Paused = paused;
+            audio.Paused = paused;
             hud.paused = paused;
 
             // Save the best lap and best race time per track and car
@@ -195,6 +268,7 @@ namespace DuskDrift
             if (p.Finished && !raceSaved)
             {
                 raceSaved = true;
+                hud.reward = Progress.Settle(world, level);
                 float prev = PlayerPrefs.GetFloat(BestRaceKey, -1f);
                 if (prev < 0f || p.FinishTime < prev) { PlayerPrefs.SetFloat(BestRaceKey, p.FinishTime); PlayerPrefs.Save(); }
             }

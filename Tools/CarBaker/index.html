@@ -14,10 +14,10 @@ document.body.appendChild(renderer.domElement);
 const loader = new GLTFLoader();
 // ---- our own wheels: low-poly rims and tyres built from primitives ----
 const mat = (c, rough = 0.8, metal = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: metal, flatShading: true });
-function buildWheel(style, R, W, side, rimColor) {
+function buildWheel(style, R, W, side, rimColor, tread) {
   // The wheel's axle runs along X; side = +1 when the outer face points to +X.
   const g = new THREE.Group();
-  const rubber = mat(0x24222b, 0.95), wall = mat(0x34313d, 0.9), rim = mat(rimColor, 0.35, 0.6), dark = mat(0x18161d, 0.9);
+  const rubber = mat(tread ? 0x2f2c38 : 0x24222b, 0.95), wall = mat(0x34313d, 0.9), rim = mat(rimColor, 0.35, 0.6), dark = mat(0x18161d, 0.9);
   const axleX = (geo) => { geo.rotateZ(Math.PI / 2); return geo; };
   const off = style === 'offroad';
   const tyreR = off ? R * 1.06 : R, tyreW = off ? W * 1.15 : W * 0.95;
@@ -45,6 +45,18 @@ function buildWheel(style, R, W, side, rimColor) {
       l.rotation.x = -(a + 0.2);
       g.add(l);
     }
+  } else if (tread) {
+    // the intro's close-ups: wide ribbed tread blocks round the whole tyre, split by a centre groove, on lighter rubber so the tyre reads
+    const blockM = mat(0x4a4656, 0.9), n = 24;
+    for (let i = 0; i < n; i++) {
+      const a = (i + 0.5) / n * Math.PI * 2;
+      for (const sx of [-1, 1]) {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(tyreW * 0.4, tyreR * 0.075, tyreR * 0.2), blockM);
+        b.position.set(sx * tyreW * 0.23, Math.cos(a) * tyreR * 0.995, Math.sin(a) * tyreR * 0.995);
+        b.rotation.x = -a; g.add(b);
+      }
+    }
+    const shoulder = new THREE.Mesh(axleX(new THREE.CylinderGeometry(tyreR * 0.96, tyreR * 0.96, tyreW * 1.04, segs)), wall); g.add(shoulder);
   } else {
     // a thin tread groove ring for a sporty low profile
     const groove = new THREE.Mesh(axleX(new THREE.CylinderGeometry(tyreR * 1.002, tyreR * 1.002, tyreW * 0.12, segs)), dark);
@@ -83,7 +95,7 @@ function buildWheel(style, R, W, side, rimColor) {
   return g;
 }
 
-function swapWheels(root, style, rimColor) {
+function swapWheels(root, style, rimColor, tread) {
   if (!style) return;
   root.updateMatrixWorld(true);
   const wheels = [];
@@ -94,17 +106,50 @@ function swapWheels(root, style, rimColor) {
     const R = Math.max(sz.y, sz.z) / 2, W = sz.x;
     w.visible = false;
     const side = c.x >= 0 ? 1 : -1;
-    const nw = buildWheel(style, R, W, side, rimColor);
+    const nw = buildWheel(style, R, W * (tread ? 1.2 : 1), side, rimColor, tread);
     nw.position.copy(c);
     root.add(nw);
   }
 }
 
-window.renderCar = async (url, views, size, metersAcross, anchorFromBottom, wheelStyle, rimColor) => {
+// The intro's rear view: dress the car's back end with twin chrome exhausts, a real GT wing with end plates, an LED tail strip and dark skirts.
+function dressRear(root) {
+  const byName = n => { let f = null; root.traverse(o => { if (o.name === n) f = o; }); return f; };
+  for (const n of ['Body001_5', 'Tailgate_mesh_3', 'Tailgate_mesh_2']) { const o = byName(n); if (o) o.visible = false; }        // the single stock pipe and the thin stock wing blade
+  const skirts = byName('Body001_4');
+  if (skirts) { skirts.material = skirts.material.clone(); skirts.material.color.set(0x1b1a22); }          // the red mud flaps become dark skirts
+  const bx = mat(0x101013, 0.7), chrome = mat(0xe4e8f0, 0.22, 0.9), hot = new THREE.MeshBasicMaterial({ color: 0xff9a1a }), blade = mat(0xffb81a, 0.45);
+  const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; root.add(o); return o; };
+  // twin exhausts: chrome barrels, a dark mouth and a hot ring at the lip
+  for (const sx of [-1, 1]) {
+    const g = new THREE.CylinderGeometry(0.085, 0.085, 0.34, 14); g.rotateX(Math.PI / 2);
+    add(g, chrome, sx * 0.4, 0.3, -2.28);
+    const mouth = new THREE.CylinderGeometry(0.062, 0.062, 0.02, 14); mouth.rotateX(Math.PI / 2);
+    add(mouth, bx, sx * 0.4, 0.3, -2.455);
+    const ring = new THREE.TorusGeometry(0.075, 0.012, 6, 16);
+    add(ring, hot, sx * 0.4, 0.3, -2.455);
+    add(new THREE.BoxGeometry(0.06, 0.07, 0.12), bx, sx * 0.4, 0.38, -2.1);                                   // hanger
+  }
+  // diffuser fins under the bumper
+  for (let i = -3; i <= 3; i++) add(new THREE.BoxGeometry(0.03, 0.12, 0.26), bx, i * 0.16, 0.22, -2.04);
+  // GT wing: blade, two uprights, tall end plates and a little lip
+  add(new THREE.BoxGeometry(1.84, 0.045, 0.46), blade, 0, 1.3, -2.03).rotation.x = 0.1;
+  add(new THREE.BoxGeometry(1.84, 0.03, 0.05), bx, 0, 1.28, -2.26).rotation.x = 0.1;
+  for (const sx of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.05, 0.26, 0.1), bx, sx * 0.4, 1.16, -2.0);
+    add(new THREE.BoxGeometry(0.05, 0.4, 0.5), bx, sx * 0.92, 1.22, -2.03);
+  }
+  // LED tail strip across the boot lid
+  add(new THREE.BoxGeometry(1.34, 0.045, 0.03), new THREE.MeshBasicMaterial({ color: 0xff1010 }), 0, 0.76, -2.17);
+  add(new THREE.BoxGeometry(0.2, 0.05, 0.03), new THREE.MeshBasicMaterial({ color: 0xff1010 }), 0, 0.5, -2.2);     // rear fog lamp
+}
+
+window.renderCar = async (url, views, size, metersAcross, anchorFromBottom, wheelStyle, rimColor, rear, noShadow) => {
   const gltf = await loader.loadAsync(url);
   const scene = new THREE.Scene();
   const root = gltf.scene;
-  swapWheels(root, wheelStyle, rimColor ? new THREE.Color(rimColor) : new THREE.Color(0xc9ced8));
+  swapWheels(root, wheelStyle, rimColor ? new THREE.Color(rimColor) : new THREE.Color(0xc9ced8), !!rear);
+  if (rear) dressRear(root);
   root.traverse(o => {
     if (o.isMesh && /^Shadow/i.test(o.name)) o.visible = false;   // replaced by a real shadow on a ground plane
     if (o.isMesh) {
@@ -121,10 +166,10 @@ window.renderCar = async (url, views, size, metersAcross, anchorFromBottom, whee
   Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 30 });
   scene.add(sun);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 0.38 }));
-  ground.rotation.x = -Math.PI / 2; ground.position.y = 0.002; ground.receiveShadow = true; scene.add(ground);
+  ground.rotation.x = -Math.PI / 2; ground.position.y = 0.002; ground.receiveShadow = true; if (!noShadow) scene.add(ground);
   // soft ambient-occlusion blob right under the body
   const blob = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }));
-  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.004; scene.add(blob);
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.004; if (!noShadow) scene.add(blob);
   const fill = new THREE.DirectionalLight(0xa8c8ff, 0.6); fill.position.set(-4, 2, 3); scene.add(fill);
   const rim = new THREE.DirectionalLight(0xffd6f0, 1.4); rim.position.set(-1.5, 3.5, 6); scene.add(rim);
   const under = new THREE.DirectionalLight(0x8070a0, 0.25); under.position.set(0, -3, 0); scene.add(under);
