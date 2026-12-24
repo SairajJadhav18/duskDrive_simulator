@@ -22,7 +22,7 @@ namespace DuskDrift
         const float GateK = 0.62f;        // the tournament gate stands half-way down the road, at half size
         const float Hold = 9.5f;         // fireworks scene, inserted once the car is finished
         const float HoldAt = 29.9f;      // story time the story freezes at while the fireworks play
-        const float IntroLength = 42f + Pro + Hold;
+        const float IntroLength = 45.5f + Pro + Hold;
         const float CarX = 490f;       // world x of the scrap car
         const float DigX = CarX - 90f;  // where he stands to dig, and to work on the car
 
@@ -1772,22 +1772,22 @@ namespace DuskDrift
                     for (int i = 0; i < storyLines.Length; i++) Say(10 + i, storyLines[i].s, t - storyLines[i].t, storyLines[i].life, hx, hyy, storyLines[i].emote);
             }
 
-            // fade to the closing title
-            if (t > 35.7f)
+            // inside the arena, then the closing title
+            if (t >= ArenaT) { Arena(t - ArenaT, tod); }
             {
-                float k = Smooth((t - 35.7f) / 0.9f);
-                Rc(0, 0, VW, VH, new Color(0.02f, 0.01f, 0.06f, k));
+                float fa = t < ArenaT ? Smooth((t - 34.9f) / 0.7f) : (t < ArenaT + 0.6f ? 1f - Smooth((t - ArenaT) / 0.6f) : Smooth((t - 38.7f) / 0.8f));
+                if (fa > 0.001f) Rc(0, 0, VW, VH, new Color(0.02f, 0.01f, 0.06f, fa));
             }
-            if (t > 36.4f)
+            if (t > 39.4f)
             {
                 for (int i = 0; i < 40; i++)
                 {
                     float tw = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (1f + Hs(i)) + i);
                     Rc(Mathf.Round(Hs(i * 3.3f) * VW), Mathf.Round(Hs(i * 8.1f) * VH), 1, 1, new Color(1f, 1f, 1f, 0.15f + 0.4f * tw));
                 }
-                Txt(Typed("ONE DREAM.", t - 36.6f, 14f), 0, 56f, VW, 24f, bigStyle, K(0xfff5dc));
-                Txt(Typed("BEST RACER ON EARTH.", t - 38.0f, 16f), 0, 80f, VW, 24f, bigStyle, K(0xff5c8a));
-                if (t > 40f) Txt("THREE TRACKS. ONE CHAMPION.", 0, 112f, VW, 12f, subStyle, K(0xffd166));
+                Txt(Typed("ONE DREAM.", t - 39.6f, 14f), 0, 56f, VW, 24f, bigStyle, K(0xfff5dc));
+                Txt(Typed("BEST RACER ON EARTH.", t - 41.0f, 16f), 0, 80f, VW, 24f, bigStyle, K(0xff5c8a));
+                if (t > 43f) Txt("THREE TRACKS. ONE CHAMPION.", 0, 112f, VW, 12f, subStyle, K(0xffd166));
             }
         }
 
@@ -1799,6 +1799,7 @@ namespace DuskDrift
             float z = pushZ;                                             // the venue sits inside the push-in: scale k about its base, then z about the vanishing point
             zm = k * z; zfx = VPx + (gx - VPx) * z; zfy = VPy + (gy - VPy) * z;
             bannerA = Ease(appear);
+            StadiumBack(gx, gy, tod, lit);
             Gantry(gx, gy, tod, lit);
             zm = 1f;
         }
@@ -2299,6 +2300,250 @@ namespace DuskDrift
                     Rc(x - 150f + h2 * 300f + Mathf.Sin(T * 3f + i) * 3f, gy - 110f + cy, 2, 3, A(cc, 0.85f * Smooth((cheer - 0.4f) / 0.4f)));
                 }
         }
+
+        // ---------------- the stadium ----------------
+
+        const float ArenaT = 35.5f;                // story time at which we cut inside the arena
+        Texture2D dotsTex;
+
+        /// <summary>A 64x64 tile of coloured specks on dark: thousands of spectators seen from far away.</summary>
+        void BuildDots()
+        {
+            var buf = new Color32[64 * 64];
+            Color32[] pal =
+            {
+                new Color32(0xff, 0x3b, 0x6b, 255), new Color32(0xff, 0xd1, 0x66, 255), new Color32(0x3f, 0xd0, 0xff, 255), new Color32(0xf4, 0xf4, 0xf4, 255),
+                new Color32(0xff, 0x8a, 0x3a, 255), new Color32(0x7a, 0xe0, 0x6a, 255), new Color32(0xb0, 0x62, 0xff, 255), new Color32(0xe8, 0x36, 0x2a, 255)
+            };
+            for (int y = 0; y < 64; y++)
+                for (int x = 0; x < 64; x++)
+                {
+                    int cx = x / 2, cy = y / 3;                                  // each spectator is 2 wide and 3 tall, a head and a body
+                    float h = Hs(cx * 1.7f + cy * 9.3f);
+                    bool head = (y % 3) == 0;
+                    Color32 c;
+                    if (h < 0.1f) c = new Color32(0x20, 0x18, 0x38, 255);                                    // empty seat
+                    else if (head) c = h < 0.55f ? new Color32(0xe0, 0xa6, 0x7c, 255) : (h < 0.8f ? new Color32(0x8a, 0x5a, 0x3a, 255) : new Color32(0x2a, 0x1c, 0x14, 255));
+                    else c = pal[(int)(h * 80f) % 8];
+                    buf[y * 64 + x] = c;
+                }
+            dotsTex = new Texture2D(64, 64, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            dotsTex.SetPixels32(buf); dotsTex.Apply();
+        }
+
+        /// <summary>Fills a rectangle with the crowd texture, in chunks of up to 64 so no tiling is needed.</summary>
+        void CrowdFill(float x, float y, float w, float h, float shade, float seed)
+        {
+            if (dotsTex == null) BuildDots();
+            for (float cy = 0f; cy < h; cy += 63f)
+                for (float cx = 0f; cx < w; cx += 63f)
+                {
+                    float cw = Mathf.Min(63f, w - cx), ch = Mathf.Min(63f, h - cy);
+                    float ox = Hs(seed + cx * 0.13f + cy * 0.07f) * (64f - cw), oy = Hs(seed * 1.7f + cx * 0.11f + cy * 0.19f) * (64f - ch);
+                    Tex(dotsTex, x + cx, y + cy, cw, ch, new Rect(Mathf.Floor(ox) / 64f, Mathf.Floor(oy) / 64f, cw / 64f, ch / 64f), shade);
+                }
+        }
+
+        /// <summary>The great bowl of the arena behind the tournament gate: tier after tier of crowd curving round, roof lights, floodlight towers and big screens.</summary>
+        void StadiumBack(float x, float gy, float tod, float lit)
+        {
+            float T = Time.unscaledTime;
+            float sh = Mathf.Lerp(1f, 0.6f, tod / 2f);
+            Color wall = Mul(K(0x1a1430), sh), rim = Mul(K(0x8b94b8), sh), gold = K(0xffd166);
+            const int Rows = 10; const float RowH = 10f, Half = 270f;
+            float top = gy - 10f - Rows * RowH;
+            // the outer wall of the bowl, curved at the ends
+            for (int i = 0; i < Rows; i++)
+            {
+                float f = i / (float)Rows;
+                float w = Half * Mathf.Sqrt(1f - f * f * 0.55f);
+                float yy = gy - 10f - (i + 1) * RowH;
+                Rc(x - w, yy, w * 2f, RowH + 1f, wall);
+                float shade = (0.5f + 0.4f * (1f - f)) * sh * (0.7f + 0.3f * lit);
+                CrowdFill(x - w + 3f, yy + 2f, w * 2f - 6f, RowH - 3f, shade, i * 7.3f);
+                Rc(x - w, yy, w * 2f, 1, A(rim, 0.7f));
+                // a ripple of cheering through the rows, and flashes
+                float rip = 0.5f + 0.5f * Mathf.Sin(T * 5f - i * 0.8f);
+                Rc(x - w + 3f, yy + 2f, w * 2f - 6f, RowH - 3f, new Color(1f, 0.9f, 0.7f, 0.07f * rip * lit));
+            }
+            for (int i = 0; i < 26; i++)
+            {
+                float ph = Mathf.Floor(T * 9f + i * 1.3f), h = Hs(ph * 2.1f + i * 5f);
+                if (h > 0.5f) continue;
+                Rc(x + (Hs(ph + i * 3f) - 0.5f) * Half * 1.8f, top + Hs(ph * 1.7f + i) * Rows * RowH, 2, 2, A(Color.white, 0.9f * lit));
+            }
+            // the roof rim all round, with a string of lamps and flags
+            float ry = top - 6f;
+            Rc(x - Half * 0.9f, ry, Half * 1.8f, 5, Mul(K(0x2b2d44), sh)); Rc(x - Half * 0.9f, ry, Half * 1.8f, 1, rim);
+            for (int i = 0; i < 44; i++) Rc(x - Half * 0.88f + i * (Half * 1.76f / 43f), ry + 2f, 3, 2, lit > 0.01f ? A(gold, 0.55f + 0.45f * Mathf.Sin(T * 3f + i)) : Mul(K(0x5a6283), sh));
+            for (int i = 0; i < 9; i++)
+            {
+                float fx = x - Half * 0.8f + i * Half * 0.2f;
+                Color fc = new[] { K(0xff3b6b), K(0xffd166), K(0x3fd0ff), K(0xff8a3a) }[i & 3];
+                Rc(fx, ry - 16f, 1, 16, rim);
+                for (int c = 0; c < 8; c++) Rc(fx + 1f + c, ry - 16f + Mathf.Sin(T * 6f - c * 0.7f + i) * 1.2f * (c / 7f), 1, 5, Mul(fc, sh));
+            }
+            // two big screens on the bowl, flickering with replays
+            for (int sd = -1; sd <= 1; sd += 2)
+            {
+                float sx = x + sd * 150f - 26f, sy = top + 6f;
+                Rc(sx - 2f, sy - 2f, 56f, 30f, Mul(K(0x15101f), sh));
+                for (int c = 0; c < 13; c++)
+                {
+                    float u = (c * 4f + T * 30f * sd) % 52f;
+                    Color sc = Color.Lerp(K(0xff3b6b), K(0x3fd0ff), 0.5f + 0.5f * Mathf.Sin(T * 2f + c * 0.5f + sd));
+                    Rc(sx + c * 4f, sy, 3, 26, A(sc, (0.35f + 0.4f * lit) * (0.6f + 0.4f * Mathf.Sin(T * 7f + c))));
+                }
+                Rc(sx, sy + 11f, 52f, 3, A(Color.white, 0.55f * lit));
+            }
+            // floodlight towers at both ends, with their beams crossing the sky
+            for (int sd = -1; sd <= 1; sd += 2)
+            {
+                float tx = x + sd * (Half * 0.97f);
+                Rc(tx - 2f, top - 70f, 4, 70f + Rows * RowH + 10f, Mul(K(0x2b2d44), sh)); Rc(tx - 1f, top - 70f, 1, 80f, rim);
+                Rc(tx - 12f, top - 80f, 24f, 11f, Mul(K(0x2b2d44), sh));
+                for (int i = 0; i < 6; i++) for (int j = 0; j < 2; j++) Rc(tx - 11f + i * 4f, top - 79f + j * 5f, 3, 4, Color.Lerp(K(0x6a6f8a), Color.white, lit * (0.8f + 0.2f * Mathf.Sin(T * 9f + i + j))));
+                if (lit > 0.01f)
+                    for (int r = 0; r < 40; r++)
+                        Rc(tx - sd * r * 1.4f - 4f - r * 0.35f, top - 68f + r * 1.7f, 8f + r * 0.7f, 2, new Color(1f, 0.95f, 0.75f, 0.06f * lit * (1f - r / 44f)));
+            }
+        }
+
+        /// <summary>Inside the arena: tiers of crowd all round, the screens and floodlights, and the car rolling up to the start line.</summary>
+        void Arena(float tt, float tod)
+        {
+            float T = Time.unscaledTime;
+            const float VY = 96f;                                           // where the track meets the far stand
+            Rc(0, 0, VW, VH, K(0x0c0818));
+            // sky glow over the roof
+            for (int i = 0; i < 8; i++) Rc(0, i * 3f, VW, 3, new Color(0.35f, 0.12f, 0.35f, 0.12f * (1f - i / 8f)));
+            // far stand: ten rows of crowd with a roof rim, a tunnel and a big screen
+            for (int i = 0; i < 9; i++)
+            {
+                float yy = 26f + i * 7.8f;
+                Rc(0, yy, VW, 8, K(0x1a1430));
+                CrowdFill(0, yy + 1f, VW, 7f, 0.5f + 0.04f * i, 31f + i * 5.7f);
+                float rip = 0.5f + 0.5f * Mathf.Sin(T * 5.5f - i * 0.7f);
+                Rc(0, yy + 1f, VW, 7, new Color(1f, 0.9f, 0.7f, 0.08f * rip));
+            }
+            Rc(0, 20f, VW, 6, K(0x2b2d44)); Rc(0, 20f, VW, 1, K(0x8b94b8));
+            for (int i = 0; i < 40; i++) Rc(4f + i * 8f, 22f, 3, 2, A(K(0xffd166), 0.6f + 0.4f * Mathf.Sin(T * 3f + i)));
+            for (int i = 0; i < 8; i++)
+            {
+                float fx = 18f + i * 40f; Color fc = new[] { K(0xff3b6b), K(0xffd166), K(0x3fd0ff), K(0xff8a3a) }[i & 3];
+                Rc(fx, 4f, 1, 16, K(0xc4cad6));
+                for (int c = 0; c < 9; c++) Rc(fx + 1f + c, 4f + Mathf.Sin(T * 6f - c * 0.7f + i) * 1.2f * (c / 8f), 1, 6, c / 3 % 2 == 0 ? fc : Color.white);
+            }
+            // the big screen above the tunnel
+            Rc(104f, 30f, 112f, 38f, K(0x15101f)); Rc(104f, 30f, 112f, 1, K(0xff5c8a)); Rc(104f, 67f, 112f, 1, K(0xff5c8a));
+            for (int c = 0; c < 27; c++)
+            {
+                Color sc = Color.Lerp(K(0xff3b6b), K(0xffd166), 0.5f + 0.5f * Mathf.Sin(T * 1.6f + c * 0.3f));
+                Rc(106f + c * 4f, 32f, 3, 34, A(sc, 0.35f + 0.3f * Mathf.Sin(T * 6f + c)));
+            }
+            Txt("DUSK TOURNAMENT", 104f, 40f, 112f, 14f, capStyle, new Color(1f, 0.95f, 0.8f), 0.5f);
+            Txt("LIVE", 108f, 33f, 40f, 8f, tagStyle, new Color(1f, 0.3f, 0.3f));
+            // the tunnel the cars come out of
+            Rc(146f, 84f, 28f, 12f, K(0x050308)); Rc(146f, 84f, 28f, 1, K(0xff5c8a)); Rc(145f, 84f, 1, 12f, K(0x8b94b8)); Rc(174f, 84f, 1, 12f, K(0x8b94b8));
+            // side stands wrapping round: crowd walls leaning in towards the far end
+            for (int sd = -1; sd <= 1; sd += 2)
+                for (int c = 0; c < 29; c++)
+                {
+                    float f = c / 28f, x0 = sd < 0 ? c * 2f : VW - c * 2f - 2f;
+                    float topY = Mathf.Lerp(8f, 40f, f), botY = Mathf.Lerp(172f, 102f, f);
+                    CrowdFill(x0, topY, 2f, botY - topY, Mathf.Lerp(0.72f, 0.4f, f), 70f + c * 3.1f + sd * 17f);
+                    if ((c & 3) == 0) Rc(x0, topY + (botY - topY) * 0.0f, 2, 1, A(K(0x8b94b8), 0.5f));
+                }
+            // tier lines and barrier along the track edges
+            for (int sd = -1; sd <= 1; sd += 2)
+                for (int r = 0; r < 6; r++)
+                {
+                    for (int c = 0; c < 29; c++)
+                    {
+                        float f = c / 28f, x0 = sd < 0 ? c * 2f : VW - c * 2f - 2f;
+                        float topY = Mathf.Lerp(8f, 40f, f), botY = Mathf.Lerp(172f, 102f, f);
+                        Rc(x0, topY + (botY - topY) * (r + 1) / 7f, 2, 1, A(K(0x15101f), 0.65f));
+                    }
+                }
+            // floodlight towers in front of the side stands, beams crossing the arena
+            for (int sd = -1; sd <= 1; sd += 2)
+            {
+                float tx = sd < 0 ? 30f : VW - 30f;
+                Rc(tx - 2f, 0f, 4, 70f, K(0x2b2d44)); Rc(tx - 12f, 0f, 24f, 9f, K(0x2b2d44));
+                for (int i = 0; i < 6; i++) Rc(tx - 11f + i * 4f, 2f, 3, 5, Color.Lerp(K(0x6a6f8a), Color.white, 0.8f + 0.2f * Mathf.Sin(T * 9f + i)));
+                for (int r = 0; r < 60; r++) Rc(tx - sd * r * 1.6f - 6f - r * 0.4f, 9f + r * 1.4f, 10f + r * 0.8f, 2, new Color(1f, 0.95f, 0.75f, 0.07f * (1f - r / 64f)));
+            }
+            // the track: asphalt in perspective with edges, a centre line, grid boxes and the start line
+            float p0 = VW / 2f;
+            Color asph = K(0x2a2236), edge = K(0xff5c8a);
+            for (float y = VY; y < VH; y += 1f)
+            {
+                float k = (y - VY) / (VH - VY), hw = 8f + 100f * k;
+                Rc(p0 - hw, y, hw * 2f, 1, Mul(asph, 0.8f + 0.2f * k));
+                Rc(p0 - hw, y, Mathf.Max(1f, hw * 0.04f), 1, edge); Rc(p0 + hw - Mathf.Max(1f, hw * 0.04f), y, Mathf.Max(1f, hw * 0.04f), 1, edge);
+                if (((int)(6f / Mathf.Max(0.04f, k)) & 1) == 0) Rc(p0 - Mathf.Max(0.5f, hw * 0.02f), y, Mathf.Max(1f, hw * 0.04f), 1, A(K(0xffd166), 0.8f));
+                // red and white barriers just outside the edges
+                float bh = Mathf.Max(1.5f, 6f * k);
+                bool rw = ((int)(12f / Mathf.Max(0.04f, k)) & 1) == 0;
+                Rc(p0 - hw - 5f * k - 2f, y - bh, Mathf.Max(2f, 6f * k), bh, rw ? K(0xe8362a) : Color.white);
+                Rc(p0 + hw + 5f * k - 1f, y - bh, Mathf.Max(2f, 6f * k), bh, rw ? K(0xe8362a) : Color.white);
+            }
+            // the chequered start line (two rows of big squares, framed in white)
+            for (int sy = 0; sy < 14; sy++)
+            {
+                float y = 130f + sy, k = (y - VY) / (VH - VY), hw = 8f + 100f * k, cw = hw * 2f / 12f;
+                if (sy == 0 || sy == 13) { Rc(p0 - hw, y, hw * 2f, 1, Color.white); continue; }
+                int row = (sy - 1) / 6;
+                for (int c = 0; c < 12; c++) Rc(Mathf.Round(p0 - hw + c * cw), y, Mathf.Round(cw) + 0.5f, 1.05f, ((c + row) & 1) == 0 ? Color.white : K(0x07050c));
+            }
+            // foreground spectators at the barrier, cheering
+            if (crowdTex == null) BuildCrowd();
+            for (int sd = -1; sd <= 1; sd += 2)
+                for (int i = 0; i < 4; i++)
+                {
+                    float h = Hs(i * 3.3f + sd * 9f);
+                    int v = (int)(h * crowdVariants) % crowdVariants;
+                    int pose = Mathf.Sin(T * 7f + h * 40f) > 0f ? 1 : (h > 0.5f ? 2 : 0);
+                    float bx = sd < 0 ? -6f + i * 21f : VW - 20f - i * 21f + 6f;
+                    float by = VH - 20f * 1.7f + 10f - Mathf.Abs(Mathf.Sin(T * 8f + h * 30f)) * 5f + (i & 1) * 6f;
+                    Tex(crowdTex, bx, by, CrowdFW * 1.7f, CrowdFH * 1.7f, new Rect(pose / (float)CrowdPoses, 1f - (v + 1f) / crowdVariants, 1f / CrowdPoses, 1f / crowdVariants), 0.9f);
+                }
+            // the car rolls up to the line: rear view, growing smaller as it settles
+            {
+                var tex = DriveTexture();
+                float u = Smooth(tt / 2.1f);
+                float y = Mathf.Lerp(176f, 142f, u), S = DriveS * Mathf.Lerp(1.55f, 0.95f, u);
+                Rc(p0 - 56f * S * 2f / 1.1f, y - 1f, 112f * S * 1.0f, Mathf.Max(2f, 4f * S), new Color(0f, 0f, 0f, 0.35f));
+                if (tex != null)
+                {
+                    int f = 9;
+                    float jolt = tt < 2.2f ? Mathf.Sin(T * 28f) * 0.5f : 0f;
+                    Tex(tex, p0 - driveCx[f] * S, y - driveFoot[f] * S + 1.5f * S + jolt, 256f * S, 256f * S, new Rect(f / 10f, 0f, 0.1f, 1f), 1f);
+                }
+                // exhaust puffs and start lights hanging over the line
+                for (int i = 0; i < 8 && tt < 2.6f; i++)
+                {
+                    float age = (T * 3f + i * 0.13f) % 1f;
+                    Rc(p0 - 14f * S * 2f + i * 4f * S * 2f - 4f, y - 4f - age * 12f, 4f + age * 6f, 4f + age * 6f, new Color(0.8f, 0.75f, 0.8f, 0.4f * (1f - age)));
+                }
+            }
+            // flashes and confetti over everything
+            for (int i = 0; i < 30; i++)
+            {
+                float ph = Mathf.Floor(T * 10f + i * 1.9f), h = Hs(ph * 1.3f + i * 7f);
+                if (h > 0.6f) continue;
+                float fx = Hs(ph + i * 3f) * VW, fy = 20f + Hs(ph * 2.1f + i) * 120f;
+                Rc(fx - 1f, fy - 1f, 3, 3, A(Color.white, 0.9f)); Rc(fx - 3f, fy, 7, 1, A(Color.white, 0.5f)); Rc(fx, fy - 3f, 1, 7, A(Color.white, 0.5f));
+            }
+            for (int i = 0; i < 60; i++)
+            {
+                float h = Hs(i * 1.7f), h2 = Hs(i * 4.1f + 3f);
+                float cy = (T * (28f + h * 24f) + h2 * 180f) % 180f;
+                Color cc = new[] { K(0xff3b6b), K(0xffd166), K(0x3fd0ff), Color.white, K(0xff8a3a) }[i % 5];
+                Rc(h2 * VW + Mathf.Sin(T * 3f + i) * 4f, cy, 2, 3, A(cc, 0.85f));
+            }
+        }
+
 
         // ---------------- story cards ----------------
 
