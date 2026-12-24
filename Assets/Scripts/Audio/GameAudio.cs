@@ -27,9 +27,11 @@ namespace DuskDrift
         readonly Dictionary<Sfx, AudioClip> sfx = new Dictionary<Sfx, AudioClip>();
         readonly Dictionary<MusicId, AudioClip> music = new Dictionary<MusicId, AudioClip>();
         readonly Dictionary<MusicId, float[]> musicData = new Dictionary<MusicId, float[]>();   // made on a worker thread
+        readonly Dictionary<MusicId, float[]> introData = new Dictionary<MusicId, float[]>();
+        readonly Dictionary<MusicId, AudioClip> introClips = new Dictionary<MusicId, AudioClip>();
         AudioClip engineClip, squealClip, gravelClip, whooshClip;
 
-        AudioSource musicSrc, oneShot, engine, squeal, gravel, whoosh;
+        AudioSource musicSrc, introSrc, oneShot, engine, squeal, gravel, whoosh;
         readonly List<AudioSource> rivals = new List<AudioSource>();
         MusicId musicWanted = MusicId.None, musicPlaying = MusicId.None;
         float musicFade;
@@ -74,7 +76,8 @@ namespace DuskDrift
             gravelClip = Synth.ToClip("gravel", Synth.GravelLoop(), true, 0.8f);
             whooshClip = Synth.ToClip("whoosh", Synth.WhooshLoop(), true, 0.8f);
 
-            musicSrc = Source("Music", null, true);
+            musicSrc = Source("Music", null, true);          // the loop
+            introSrc = Source("Music Intro", null, false);   // the short soft opening, played once before the loop
             oneShot = Source("One Shots", null, false);
             engine = Source("Engine", engineClip, true);
             squeal = Source("Squeal", squealClip, true);
@@ -98,8 +101,8 @@ namespace DuskDrift
                 int k = i;
                 System.Threading.ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    var d = Synth.Music(styles[k], 16);
-                    lock (musicData) { musicData[ids[k]] = d; }
+                    var parts = Synth.MusicParts(styles[k]);
+                    lock (musicData) { introData[ids[k]] = parts[0]; musicData[ids[k]] = parts[1]; }
                 });
             }
             foreach (Sfx s in System.Enum.GetValues(typeof(Sfx))) { GetSfx(s); yield return null; }
@@ -113,6 +116,10 @@ namespace DuskDrift
             lock (musicData) { if (!musicData.TryGetValue(id, out data)) return null; }     // still being made
             c = Synth.ToClip("music " + id, data, true, 0.9f);
             music[id] = c;
+            // the intro is balanced against the loop, so make both with the same gain
+            float[] intro;
+            lock (musicData) { introData.TryGetValue(id, out intro); }
+            if (intro != null) introClips[id] = Synth.ToClip("music intro " + id, intro, false, 0.9f);
             return c;
         }
 
@@ -235,13 +242,25 @@ namespace DuskDrift
                 if (musicFade <= 0.001f && (next != null || musicWanted == MusicId.None))
                 {
                     musicPlaying = musicWanted;
+                    musicSrc.Stop(); introSrc.Stop();
                     musicSrc.clip = next;
-                    if (next != null) musicSrc.Play(); else musicSrc.Stop();
+                    if (next != null)
+                    {
+                        // soft intro once, then the loop starts on the exact sample the intro ends
+                        double start = AudioSettings.dspTime + 0.08;
+                        if (introClips.TryGetValue(musicPlaying, out var ic) && ic != null)
+                        {
+                            introSrc.clip = ic;
+                            introSrc.PlayScheduled(start);
+                            start += ic.samples / (double)ic.frequency;
+                        }
+                        musicSrc.PlayScheduled(start);
+                    }
                 }
             }
             else musicFade = Mathf.MoveTowards(musicFade, target, dt * 1.2f);
             float duck = Paused ? 0.35f : 1f;
-            musicSrc.volume = MusicLevel * GameSettings.Music * musicFade * duck * master;
+            musicSrc.volume = introSrc.volume = MusicLevel * GameSettings.Music * musicFade * duck * master;
         }
 
         void WatchEvents()
