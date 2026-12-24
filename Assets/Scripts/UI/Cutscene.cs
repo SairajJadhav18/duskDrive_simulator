@@ -1946,6 +1946,23 @@ namespace DuskDrift
             float x(float sx) => px + (sx - driveCx[f]) * S;
             float y(float sy) => py + (sy - driveFoot[f]) * S;
             float u = Mathf.Max(S, 0.08f);
+            // rear tyres: a lit rubber block with ribbed tread rolling down it and a bright shoulder, so the wheels read and visibly spin
+            float spin = T * (14f + 30f * rev);
+            for (int side = 0; side < 2; side++)
+            {
+                float tx = side == 0 ? 87f : 157f, tw = 12f;
+                for (int r = 0; r < 15; r++)
+                {
+                    float inset = (r == 0 || r == 14) ? 1.5f : (r == 1 || r == 13 ? 0.6f : 0f);
+                    bool rib = ((int)Mathf.Floor(r * 0.5f + spin) & 1) == 0;
+                    Color c = rib ? new Color(0.30f, 0.29f, 0.35f, 1f) : new Color(0.10f, 0.10f, 0.13f, 1f);
+                    float ty = y(197f + r);
+                    Rc(x(tx + inset), ty, (tw - 2f * inset) * S, Mathf.Max(1f, S + 0.6f), A(c, fade));
+                    // outer shoulder highlight and inner shade
+                    float ox = side == 0 ? tx + inset : tx + tw - inset - 1.5f;
+                    Rc(x(ox), ty, 1.5f * S, Mathf.Max(1f, S + 0.6f), new Color(0.42f, 0.41f, 0.48f, 0.9f * fade));
+                }
+            }
             // tail strip and corner lamps: always lit, pulsing brighter when it brakes or revs
             float glow = (0.6f + 0.25f * Mathf.Sin(T * 7f)) * (0.5f + 0.5f * rev) * fade;
             Rc(x(98f), y(178f), 60f * S, Mathf.Max(1f, 2f * S * 2f), new Color(1f, 0.1f, 0.08f, 0.9f * fade));

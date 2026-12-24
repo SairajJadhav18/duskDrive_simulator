@@ -14,10 +14,10 @@ document.body.appendChild(renderer.domElement);
 const loader = new GLTFLoader();
 // ---- our own wheels: low-poly rims and tyres built from primitives ----
 const mat = (c, rough = 0.8, metal = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: metal, flatShading: true });
-function buildWheel(style, R, W, side, rimColor) {
+function buildWheel(style, R, W, side, rimColor, tread) {
   // The wheel's axle runs along X; side = +1 when the outer face points to +X.
   const g = new THREE.Group();
-  const rubber = mat(0x24222b, 0.95), wall = mat(0x34313d, 0.9), rim = mat(rimColor, 0.35, 0.6), dark = mat(0x18161d, 0.9);
+  const rubber = mat(tread ? 0x2f2c38 : 0x24222b, 0.95), wall = mat(0x34313d, 0.9), rim = mat(rimColor, 0.35, 0.6), dark = mat(0x18161d, 0.9);
   const axleX = (geo) => { geo.rotateZ(Math.PI / 2); return geo; };
   const off = style === 'offroad';
   const tyreR = off ? R * 1.06 : R, tyreW = off ? W * 1.15 : W * 0.95;
@@ -45,6 +45,18 @@ function buildWheel(style, R, W, side, rimColor) {
       l.rotation.x = -(a + 0.2);
       g.add(l);
     }
+  } else if (tread) {
+    // the intro's close-ups: wide ribbed tread blocks round the whole tyre, split by a centre groove, on lighter rubber so the tyre reads
+    const blockM = mat(0x4a4656, 0.9), n = 24;
+    for (let i = 0; i < n; i++) {
+      const a = (i + 0.5) / n * Math.PI * 2;
+      for (const sx of [-1, 1]) {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(tyreW * 0.4, tyreR * 0.075, tyreR * 0.2), blockM);
+        b.position.set(sx * tyreW * 0.23, Math.cos(a) * tyreR * 0.995, Math.sin(a) * tyreR * 0.995);
+        b.rotation.x = -a; g.add(b);
+      }
+    }
+    const shoulder = new THREE.Mesh(axleX(new THREE.CylinderGeometry(tyreR * 0.96, tyreR * 0.96, tyreW * 1.04, segs)), wall); g.add(shoulder);
   } else {
     // a thin tread groove ring for a sporty low profile
     const groove = new THREE.Mesh(axleX(new THREE.CylinderGeometry(tyreR * 1.002, tyreR * 1.002, tyreW * 0.12, segs)), dark);
@@ -83,7 +95,7 @@ function buildWheel(style, R, W, side, rimColor) {
   return g;
 }
 
-function swapWheels(root, style, rimColor) {
+function swapWheels(root, style, rimColor, tread) {
   if (!style) return;
   root.updateMatrixWorld(true);
   const wheels = [];
@@ -94,7 +106,7 @@ function swapWheels(root, style, rimColor) {
     const R = Math.max(sz.y, sz.z) / 2, W = sz.x;
     w.visible = false;
     const side = c.x >= 0 ? 1 : -1;
-    const nw = buildWheel(style, R, W, side, rimColor);
+    const nw = buildWheel(style, R, W * (tread ? 1.2 : 1), side, rimColor, tread);
     nw.position.copy(c);
     root.add(nw);
   }
@@ -136,7 +148,7 @@ window.renderCar = async (url, views, size, metersAcross, anchorFromBottom, whee
   const gltf = await loader.loadAsync(url);
   const scene = new THREE.Scene();
   const root = gltf.scene;
-  swapWheels(root, wheelStyle, rimColor ? new THREE.Color(rimColor) : new THREE.Color(0xc9ced8));
+  swapWheels(root, wheelStyle, rimColor ? new THREE.Color(rimColor) : new THREE.Color(0xc9ced8), !!rear);
   if (rear) dressRear(root);
   root.traverse(o => {
     if (o.isMesh && /^Shadow/i.test(o.name)) o.visible = false;   // replaced by a real shadow on a ground plane
