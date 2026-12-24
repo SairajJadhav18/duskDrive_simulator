@@ -1827,16 +1827,20 @@ namespace DuskDrift
             float p0x = CarX - StageCam, span = gy0 - VPy;
             Color dark = K(0x15101f), white = Mul(Color.white, 0.95f * shade);
 
-            // chequered band, four rows deep, running right across the road
+            // chequered band: two rows of big squares across the whole road, one scanline at a time so every square keeps the road's slant
             float yL = Mathf.Round(VPy + span * GateK) + 1f;
-            for (int r = 0; r < 4; r++)
+            Color chkW = Mul(Color.white, 0.93f - 0.25f * (1f - shade));
+            Color chkB = K(0x07050c);
+            for (int sy = 0; sy < 12; sy++)
             {
-                float y = yL + r * 2f, k = (y - VPy) / span;
-                float cx = VPx + (p0x - VPx) * k, hw = 3f + 68f * k, cw = hw * 2f / 16f;
-                for (int c = 0; c < 16; c++)
+                float y = yL + sy, k = (y - VPy) / span;
+                float cx = VPx + (p0x - VPx) * k, hw = 3f + 68f * k, cw = hw * 2f / 8f;
+                if (sy == 0 || sy == 11) { Rc(Mathf.Round(cx - hw), y, Mathf.Round(hw * 2f), 1.05f, A(chkW, a)); continue; }      // a white edge top and bottom frames the band
+                int row = (sy - 1) / 5;
+                for (int c = 0; c < 8; c++)
                 {
                     float xa = Mathf.Round(cx - hw + c * cw), xb = Mathf.Round(cx - hw + (c + 1) * cw);
-                    Rc(xa, y, xb - xa, 2, A(((c + r) & 1) == 0 ? Mul(Color.white, 0.92f - 0.2f * (shade < 1f ? 1f - shade : 0f)) : dark, a));
+                    Rc(xa, y, xb - xa + 0.5f, 1.05f, A(((c + row) & 1) == 0 ? chkW : chkB, a));
                 }
             }
             // grid boxes for the cars lined up before the line
