@@ -18,8 +18,8 @@ namespace DuskDrift
         const int VW = 320, VH = 180;
         const float Pro = 13.2f;         // wake-up prologue (with his first lines) before the old story starts
         const float StageCam = 340f;     // the camera for the repair montage and the ending: he is on the left, the car in the middle, the road runs off to the right
-        const float VPx = 300f, VPy = 112f;   // where the road meets the horizon
-        const float GateK = 0.5f;        // the tournament gate stands half-way down the road, at half size
+        const float VPx = 250f, VPy = 112f;   // where the road meets the horizon
+        const float GateK = 0.62f;        // the tournament gate stands half-way down the road, at half size
         const float Hold = 9.5f;         // fireworks scene, inserted once the car is finished
         const float HoldAt = 29.9f;      // story time the story freezes at while the fireworks play
         const float IntroLength = 42f + Pro + Hold;
@@ -1679,6 +1679,8 @@ namespace DuskDrift
             float gGx = VPx + ((CarX - StageCam) - VPx) * GateK, gGy = VPy + (gy0 - VPy) * GateK;
             bool driving = t >= 32f;
             float dTau = Mathf.Max(0f, t - 32.9f), dK = 1f / (1f + 0.4f * dTau * dTau);
+            startLit = t >= 31.9f ? Mathf.Clamp((int)((t - 31.9f) / 0.2f) + 1, 0, 5) : 0; startGreen = t >= 32.95f;
+            cheer = t >= 32.6f ? Mathf.Max(0.3f, Smooth((t - 32.6f) / 0.8f)) : (hold ? 0.35f : 0.3f);
             bool carFirst = driving && dK < GateK * 0.93f;                           // once he is through the opening the gate stands in front of him
             if (appear > 0.01f) Road(appear, tod, gy0);
             if (appear > 0.01f && !carFirst) GateAt(gGx, gGy, tod, gLit, appear);
@@ -1807,6 +1809,67 @@ namespace DuskDrift
                 Rc(cx - hw, y, Mathf.Max(1f, hw * 0.05f), 1, A(edge, a)); Rc(cx + hw - Mathf.Max(1f, hw * 0.05f), y, Mathf.Max(1f, hw * 0.05f), 1, A(edge, a));
                 if (((int)(8f / Mathf.Max(0.05f, k)) & 1) == 0) Rc(cx - Mathf.Max(0.5f, hw * 0.03f), y, Mathf.Max(1f, hw * 0.06f), 1, A(dash, a * 0.85f));
             }
+            StartLine(a, tod, gy0);
+        }
+
+        /// <summary>The start of the race, painted in the road's perspective: a wide chequered band, grid boxes before it, and striped barriers with sponsor boards along both edges.</summary>
+        void StartLine(float a, float tod, float gy0)
+        {
+            float shade = Mathf.Lerp(1f, 0.6f, tod / 2f);
+            float p0x = CarX - StageCam, span = gy0 - VPy;
+            Color dark = K(0x15101f), white = Mul(Color.white, 0.95f * shade);
+
+            // chequered band, four rows deep, running right across the road
+            float yL = Mathf.Round(VPy + span * GateK) + 1f;
+            for (int r = 0; r < 4; r++)
+            {
+                float y = yL + r * 2f, k = (y - VPy) / span;
+                float cx = VPx + (p0x - VPx) * k, hw = 3f + 68f * k, cw = hw * 2f / 16f;
+                for (int c = 0; c < 16; c++)
+                {
+                    float xa = Mathf.Round(cx - hw + c * cw), xb = Mathf.Round(cx - hw + (c + 1) * cw);
+                    Rc(xa, y, xb - xa, 2, A(((c + r) & 1) == 0 ? Mul(Color.white, 0.92f - 0.2f * (shade < 1f ? 1f - shade : 0f)) : dark, a));
+                }
+            }
+            // grid boxes for the cars lined up before the line
+            for (int g = 0; g < 4; g++)
+            {
+                float k0 = 0.90f - g * 0.065f, k1 = k0 - 0.04f;
+                float y0 = VPy + span * k1, y1 = VPy + span * k0;
+                float cx0 = VPx + (p0x - VPx) * k0, hw0 = 3f + 68f * k0, cx1 = VPx + (p0x - VPx) * k1, hw1 = 3f + 68f * k1;
+                for (int lane = -1; lane <= 1; lane += 2)
+                {
+                    float xa0 = cx0 + lane * hw0 * 0.62f, xb0 = cx0 + lane * hw0 * 0.18f, xa1 = cx1 + lane * hw1 * 0.62f, xb1 = cx1 + lane * hw1 * 0.18f;
+                    Rc(Mathf.Min(xa0, xb0), y1 - 0.6f, Mathf.Abs(xb0 - xa0), 1, A(white, 0.8f * a));                         // the back of the box
+                    for (float y = y0; y < y1; y += 1f)                                                                       // its two sides in perspective
+                    {
+                        float f = (y - y0) / Mathf.Max(0.5f, y1 - y0);
+                        Rc(Mathf.Lerp(xa1, xa0, f), y, 1, 1, A(white, 0.8f * a)); Rc(Mathf.Lerp(xb1, xb0, f), y, 1, 1, A(white, 0.8f * a));
+                    }
+                }
+            }
+            // barriers: red and white blocks along both edges, with tall sponsor boards (made-up names) every few blocks
+            Color red = Mul(K(0xe8362a), shade), board0 = K(0x2a6fdb), board1 = K(0xffd166), board2 = K(0x2fa35a);
+            for (int side = -1; side <= 1; side += 2)
+                for (int i = 0; i < 40; i++)
+                {
+                    float k = 1f - i * (1f - GateK) / 40f, kn = 1f - (i + 1) * (1f - GateK) / 40f;
+                    float y = VPy + span * k, yn = VPy + span * kn;
+                    float cx = VPx + (p0x - VPx) * k, hw = 3f + 68f * k;
+                    float h = Mathf.Max(1.5f, 4f * k), w = Mathf.Max(1.5f, 3.5f * k);
+                    float bx = cx + side * (hw + w * 0.6f + 1f);
+                    Rc(bx - w / 2f, y - h, w, h, A(((i / 2) & 1) == 0 ? red : white, a));
+                    if (i % 8 == 3)
+                    {
+                        float bw = Mathf.Max(6f, 20f * k), bh = Mathf.Max(3f, 9f * k);
+                        Color bc = (i / 8) % 3 == 0 ? board0 : ((i / 8) % 3 == 1 ? board1 : board2);
+                        float bxx = bx + side * (bw * 0.5f + 1f);
+                        Rc(bxx - bw / 2f, y - h - bh, bw, bh, A(Mul(bc, shade), a));
+                        Rc(bxx - bw / 2f, y - h - bh, bw, Mathf.Max(1f, bh * 0.14f), A(Color.white, 0.5f * a));
+                        Rc(bxx - bw * 0.35f, y - h - bh * 0.6f, bw * 0.3f, bh * 0.35f, A(Mul(Color.white, shade), a));             // logo: a box ...
+                        Rc(bxx + bw * 0.05f, y - h - bh * 0.55f, bw * 0.3f, Mathf.Max(1f, bh * 0.12f), A(Mul(Color.white, shade), a));    // ... and a line
+                    }
+                }
         }
 
         const float DriveS = 0.5f;
@@ -1942,14 +2005,16 @@ namespace DuskDrift
         static float carX0(float wx, float cam) => wx - cam;
 
         /// <summary>The tournament entrance: two steel pylons with a lit crossbeam, a hanging banner, flags, floodlights and a grandstand on each side.</summary>
-        float bannerA = 1f;
+        float bannerA = 1f, cheer = 0.3f;
+        int startLit; bool startGreen;
         void Gantry(float x, float gy, float tod, float lit = 0f)
         {
             float T = Time.unscaledTime;
             float sh = Mathf.Lerp(1f, 0.6f, tod / 2f);
             Color steelDk = Mul(K(0x2b2d44), sh), steel = Mul(K(0x5a6283), sh), steelHi = Mul(K(0x8b94b8), sh), dark = K(0x15101f);
             Color pink = K(0xff3b6b), gold = K(0xffd166), orange = K(0xff8a3a), hazY = Mul(K(0xf5c33a), sh);
-            const float PH = 84f, PW = 14f, PX = 54f;                              // pylon height, width, and distance from the middle
+            const float PH = 84f, PW = 14f;                                         // pylon height and width
+            float PX = 3f / GateK + 68f + PW / 2f;                                    // the pylons stand just outside the road edges
 
             // the glow of the arena over the horizon behind it
             if (lit > 0.01f)
@@ -1960,33 +2025,7 @@ namespace DuskDrift
                         Rc(x - w / 2f, gy - 58f + j * (1f - k * 0.25f), w, 3, A(k == 0 ? pink : (k == 1 ? orange : gold), 0.045f * lit));
                     }
 
-            // grandstands on both sides: tiers of seats full of people
-            for (int side = -1; side <= 1; side += 2)
-            {
-                float sx0 = side < 0 ? x - 102f : x + 62f;                         // left edge of the stand
-                for (int tier = 0; tier < 4; tier++)
-                {
-                    float tw = 40f - tier * 4f;
-                    float tx = side < 0 ? sx0 + (40f - tw) : sx0;                  // tiers climb away from the gate
-                    float ty = gy - 7f - tier * 7f;
-                    Rc(tx, ty, tw, 7, steelDk); Rc(tx, ty, tw, 1, steel);
-                    for (int i = 0; i < (int)(tw / 3f); i++)
-                    {
-                        float hsh = Hs(i * 3.7f + tier * 11f + side * 5f);
-                        Color shirt = hsh < 0.2f ? K(0xff3b6b) : hsh < 0.4f ? K(0xffd166) : hsh < 0.6f ? K(0x3fd0ff) : hsh < 0.8f ? K(0xffffff) : K(0xff8a3a);
-                        float bob = lit > 0.3f ? Mathf.Round(Mathf.Abs(Mathf.Sin(T * (5f + hsh * 3f) + i)) * 2f * lit) : 0f;
-                        float px = tx + 1f + i * 3f;
-                        Rc(px, ty - 3f - bob, 2, 2, Mul(K(0xe8b090), sh)); Rc(px, ty - 1f - bob, 2, 1, Mul(shirt, sh));
-                    }
-                }
-                float topW = 40f, roofY = gy - 42f;
-                Rc(sx0 - 2f, roofY, topW + 4f, 2, steelDk); Rc(sx0 - 2f, roofY, topW + 4f, 1, steelHi);
-                Rc(side < 0 ? sx0 : sx0 + topW - 2f, roofY, 2, 36, steelDk);       // roof supports
-                for (int i = 0; i < 5; i++) Rc(sx0 + 2f + i * 8f, roofY + 2f, 3, 2, A(lit > 0.01f ? gold : steel, 0.9f));   // little roof lamps
-            }
-
-            // finish line on the sand under the gate
-            for (int i = 0; i < 12; i++) for (int j = 0; j < 2; j++) Rc(x - 24f + i * 4f, gy + 2f + j * 3f, 4, 3, ((i + j) & 1) == 0 ? Color.white : dark);
+            Stands(x, gy, sh, lit);
 
             // the two pylons: dark frame, lighter face, X-braced truss, lit windows, hazard-striped plinth, flood lights on top
             for (int side = -1; side <= 1; side += 2)
@@ -2065,9 +2104,20 @@ namespace DuskDrift
             }
 
             // the hanging banner
-            float ty0 = by + 12f, bw = PX * 2f - 12f, bh = 17f;
+            float ty0 = by + 22f, bw = PX * 2f - 12f, bh = 17f;
             float bx0 = x - bw / 2f;
-            Rc(bx0 + 4f, by + 10f, 1, 3, steelHi); Rc(bx0 + bw - 5f, by + 10f, 1, 3, steelHi);         // chains
+            Rc(bx0 + 4f, by + 10f, 1, 13, steelHi); Rc(bx0 + bw - 5f, by + 10f, 1, 13, steelHi);       // chains
+            {
+                // the five start lights hang under the beam: red one after another, then green
+                Rc(x - 33f, by + 10f, 66, 11, dark); Rc(x - 33f, by + 10f, 66, 1, steelHi); Rc(x - 33f, by + 20f, 66, 1, pink);
+                for (int i = 0; i < 5; i++)
+                {
+                    bool on = startGreen || i < startLit;
+                    Color lc = !on ? K(0x3a1a22) : (startGreen ? K(0x42ff7a) : K(0xff2a2a));
+                    Rc(x - 29f + i * 13f, by + 12f, 9, 7, lc);
+                    if (on) { Rc(x - 29f + i * 13f + 2f, by + 13f, 3, 2, Color.white); Rc(x - 31f + i * 13f, by + 11f, 13, 9, A(lc, 0.18f)); }
+                }
+            }
             Rc(bx0, ty0, bw, bh, A(K(0x15101f), 0.95f));
             Rc(bx0, ty0, bw, 1, pink); Rc(bx0, ty0 + bh - 1f, bw, 1, pink); Rc(bx0, ty0, 1, bh, pink); Rc(bx0 + bw - 1f, ty0, 1, bh, pink);
             Rc(bx0 + 2f, ty0 + 2f, bw - 4f, 1, A(gold, 0.5f + 0.5f * lit)); Rc(bx0 + 2f, ty0 + bh - 3f, bw - 4f, 1, A(gold, 0.5f + 0.5f * lit));
@@ -2079,6 +2129,127 @@ namespace DuskDrift
                 Txt("DUSK TOURNAMENT", zx0, zy0, bw * k, 10f * k, capStyle, new Color(1f, 0.88f, 0.5f, (0.55f + 0.45f * lit) * bannerA), 0.4f * k);
                 capStyle.fontSize = fs;
             }
+        }
+
+        // ---------------- the grandstands ----------------
+
+        Texture2D[] crowdTex;
+        const int CrowdCols = 31, CrowdTiers = 7, CrowdW = CrowdCols * 4, TierH = 6;
+
+        void BuildCrowd()
+        {
+            crowdTex = new Texture2D[2];
+            Color32[] palette =
+            {
+                new Color32(0xff, 0x3b, 0x6b, 255), new Color32(0xff, 0xd1, 0x66, 255), new Color32(0x3f, 0xd0, 0xff, 255), new Color32(0xf4, 0xf4, 0xf4, 255),
+                new Color32(0xff, 0x8a, 0x3a, 255), new Color32(0x7a, 0xe0, 0x6a, 255), new Color32(0xb0, 0x6a, 0xff, 255), new Color32(0xe8, 0x36, 0x2a, 255)
+            };
+            Color32[] skin = { new Color32(0xf0, 0xc0, 0xa0, 255), new Color32(0xd9, 0x9a, 0x70, 255), new Color32(0xa8, 0x6a, 0x48, 255), new Color32(0x74, 0x48, 0x30, 255) };
+            for (int side = 0; side < 2; side++)
+            {
+                int H = CrowdTiers * 5;
+                var buf = new Color32[CrowdW * H];
+                for (int j = 0; j < CrowdTiers; j++)
+                    for (int i = 0; i < CrowdCols; i++)
+                    {
+                        float h1 = Hs(i * 3.7f + j * 11f + side * 5.3f), h2 = Hs(i * 1.3f + j * 7.1f + side * 2.9f + 40f);
+                        if (h1 < 0.06f) continue;                                                // an empty seat now and then
+                        Color32 shirt = palette[(int)(h2 * palette.Length) % palette.Length], hair = skin[(int)(h1 * 40f) % skin.Length];
+                        int x = i * 4, row0 = (CrowdTiers - 1 - j) * 5;                          // tier 0 is the front row, at the bottom of the picture
+                        for (int r = 0; r < 5; r++)
+                            for (int c = 0; c < 3; c++)
+                            {
+                                Color32 col;
+                                if (r < 2) { if (c == 2 && h1 < 0.5f) continue; if (c == 0 && h1 >= 0.5f) continue; col = hair; }
+                                else col = shirt;
+                                buf[(H - 1 - (row0 + r)) * CrowdW + x + c] = col;
+                            }
+                    }
+                var t2 = new Texture2D(CrowdW, H, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                t2.SetPixels32(buf); t2.Apply();
+                crowdTex[side] = t2;
+            }
+        }
+
+        /// <summary>A big tiered grandstand on each side of the gate, full of people who bounce, wave their arms and flags and take photos.</summary>
+        void Stands(float x, float gy, float sh, float lit)
+        {
+            if (crowdTex == null) BuildCrowd();
+            float T = Time.unscaledTime;
+            Color back = Mul(K(0x1c1830), sh), step = Mul(K(0x3a3d5a), sh), stepHi = Mul(K(0x5a6283), sh), roof = Mul(K(0x2b2d44), sh), gold = K(0xffd166);
+            float PXg = 3f / GateK + 68f + 7f;
+            float pop = 0.35f + 0.65f * cheer;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x0 = side < 0 ? x - PXg - 7f - 8f - CrowdW : x + PXg + 7f + 8f;
+                float sy = gy - 8f;
+                float top = sy - CrowdTiers * TierH;
+                // the stand: back wall, stepped tiers and the sponsor boards at the front
+                Rc(x0 - 3f, top - 12f, CrowdW + 6f, CrowdTiers * TierH + 12f + 8f, back);
+                for (int j = 0; j < CrowdTiers; j++)
+                {
+                    float ty = sy - j * TierH - 1f;
+                    Rc(x0 - 3f, ty, CrowdW + 6f, TierH + 1f, step); Rc(x0 - 3f, ty, CrowdW + 6f, 1, stepHi);
+                }
+                Color[] boards = { K(0xe8362a), K(0x2a6fdb), K(0xffd166), K(0x2fa35a) };
+                for (int i = 0; i < 4; i++)
+                {
+                    float bx = x0 - 3f + i * (CrowdW + 6f) / 4f, bw = (CrowdW + 6f) / 4f - 1f;
+                    Color bc = Mul(boards[(i + (side > 0 ? 2 : 0)) % 4], sh);
+                    Rc(bx, gy - 8f, bw, 8, bc); Rc(bx, gy - 8f, bw, 1, A(Color.white, 0.4f));
+                    Rc(bx + 3f, gy - 6f, 7, 4, Mul(Color.white, sh)); Rc(bx + 5f, gy - 5f, 3, 2, bc);              // a made-up logo: a box with a dot
+                    Rc(bx + 13f, gy - 5f, bw - 18f, 1, Mul(Color.white, sh)); Rc(bx + 13f, gy - 3f, bw - 24f, 1, A(Color.white, 0.6f * sh));
+                }
+                // the people, one row per tier so the rows bounce one after another like a wave
+                for (int j = 0; j < CrowdTiers; j++)
+                {
+                    float jump = Mathf.Abs(Mathf.Sin(T * 7.5f + j * 0.9f + side)) * (0.4f + 1.8f * cheer) * pop;
+                    float py = sy - j * TierH - 5f - 1f - Mathf.Round(jump);
+                    Tex(crowdTex[side < 0 ? 0 : 1], x0, py, CrowdW, 5f, new Rect(0f, j / (float)CrowdTiers, 1f, 1f / CrowdTiers), sh);
+                    if (j >= 1)
+                        for (int i = 0; i < CrowdCols; i++)
+                        {
+                            float h = Hs(i * 2.1f + j * 5.3f + side * 9f);
+                            if (h > 0.2f + 0.2f * cheer) continue;
+                            bool up = Mathf.Sin(T * 9f + h * 40f) > 0f;
+                            float ax = x0 + i * 4f + (up ? 0f : 2f);
+                            Rc(ax, py - (up ? 3f : 2f) - Mathf.Round(jump), 1, up ? 3 : 2, Mul(K(0xf0c0a0), sh));
+                        }
+                }
+                // waving flags
+                for (int f = 0; f < 7; f++)
+                {
+                    float fx = x0 + 6f + f * 17f + Hs(f * 3.3f + side) * 6f, fy = top - 1f - Hs(f + side * 4f) * 4f;
+                    Color fc = Mul(new[] { K(0xff3b6b), K(0xffd166), K(0x3fd0ff), K(0xffffff), K(0xff8a3a), K(0x7ae06a) }[0], sh);
+                    Rc(fx, fy - 11f, 1, 12, Mul(Color.white, sh * 0.8f));
+                    for (int c = 0; c < 8; c++)
+                        Rc(fx + 1f + c, fy - 11f + Mathf.Sin(T * 7f - c * 0.7f + f) * 1.2f * (c / 7f), 1, 5, ((f + c / 3) & 1) == 0 ? fc : Mul(Color.white, sh));
+                }
+                // roof canopy with warm lamps
+                float ry = top - 12f;
+                Rc(x0 - 6f, ry, CrowdW + 12f, 3, roof); Rc(x0 - 6f, ry, CrowdW + 12f, 1, Mul(K(0x8b94b8), sh));
+                Rc(side < 0 ? x0 - 4f : x0 + CrowdW + 1f, ry, 3, CrowdTiers * TierH + 12f, roof);
+                for (int i = 0; i < 10; i++) Rc(x0 + 4f + i * 12f, ry + 3f, 4, 2, lit > 0.01f ? A(gold, 0.9f) : Mul(K(0x5a6283), sh));
+                if (lit > 0.01f) Rc(x0 - 6f, ry + 5f, CrowdW + 12f, 10, A(gold, 0.06f * lit));
+                // camera flashes in the seats
+                for (int i = 0; i < 9; i++)
+                {
+                    float ph = Mathf.Floor(T * 8f + i * 1.7f);
+                    float h = Hs(ph * 1.9f + i * 7f + side * 3f);
+                    if (h > 0.35f + 0.5f * cheer) continue;
+                    float fx = x0 + Hs(ph + i * 5f) * CrowdW, fy = top + Hs(ph * 2.3f + i) * CrowdTiers * TierH;
+                    Rc(fx - 1f, fy - 1f, 3, 3, A(Color.white, 0.9f)); Rc(fx - 3f, fy, 7, 1, A(Color.white, 0.5f)); Rc(fx, fy - 3f, 1, 7, A(Color.white, 0.5f));
+                }
+            }
+            // confetti when he arrives
+            if (cheer > 0.4f)
+                for (int i = 0; i < 46; i++)
+                {
+                    float h = Hs(i * 1.7f), h2 = Hs(i * 4.1f + 3f);
+                    float cy = (T * (24f + h * 20f) + h2 * 120f) % 120f;
+                    Color cc = new[] { K(0xff3b6b), K(0xffd166), K(0x3fd0ff), Color.white, K(0xff8a3a) }[i % 5];
+                    Rc(x - 150f + h2 * 300f + Mathf.Sin(T * 3f + i) * 3f, gy - 110f + cy, 2, 3, A(cc, 0.85f * Smooth((cheer - 0.4f) / 0.4f)));
+                }
         }
 
         // ---------------- story cards ----------------
