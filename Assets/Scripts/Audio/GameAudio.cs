@@ -20,7 +20,7 @@ namespace DuskDrift
         /// <summary>Set while paused: the engine and tyre loops go quiet and the music dips.</summary>
         public bool Paused;
 
-        const float MusicLevel = 0.5f;
+        const float MusicLevel = 0.6f;
         const float SfxLevel = 0.8f;
         const int RivalVoices = 5;
 
@@ -287,7 +287,7 @@ namespace DuskDrift
             float throttle = Mathf.Clamp01(p.LastInput.Throttle);
 
             // engine: pitch follows the rev dial, louder under power
-            engine.pitch = Mathf.Lerp(0.62f, 2.2f, p.Engine.Rpm01);
+            engine.pitch = Mathf.Lerp(0.95f, 3.1f, p.Engine.Rpm01);
             float eng = Mathf.Lerp(0.30f, 0.62f, throttle) * (p.Finished ? 0.5f : 1f);
             Drive(engine, eng * sfxVol, dt);
 
@@ -315,7 +315,7 @@ namespace DuskDrift
                 float dz = Mathf.Abs(world.Track.DeltaZ(p.Z, r.Z));
                 float near = Mathf.Clamp01(1f - dz / 5000f);
                 float v = near * near * 0.28f * (r.InputEnabled || world.CurrentPhase == RaceWorld.Phase.Countdown ? 1f : 0.4f);
-                s.pitch = Mathf.Lerp(0.62f, 2.2f, r.Engine.Rpm01) * Mathf.Lerp(0.97f, 1.03f, slot / (float)rivals.Count);
+                s.pitch = Mathf.Lerp(0.95f, 3.1f, r.Engine.Rpm01) * Mathf.Lerp(0.97f, 1.03f, slot / (float)rivals.Count);
                 s.panStereo = Mathf.Clamp((r.X - p.X) * 0.7f, -0.8f, 0.8f);
                 Drive(s, v * sfxVol, dt);
             }
