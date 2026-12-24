@@ -26,6 +26,7 @@ namespace DuskDrift
 
         readonly Dictionary<Sfx, AudioClip> sfx = new Dictionary<Sfx, AudioClip>();
         readonly Dictionary<MusicId, AudioClip> music = new Dictionary<MusicId, AudioClip>();
+        readonly Dictionary<MusicId, float[]> musicData = new Dictionary<MusicId, float[]>();   // made on a worker thread
         AudioClip engineClip, squealClip, gravelClip, whooshClip;
 
         AudioSource musicSrc, oneShot, engine, squeal, gravel, whoosh;
@@ -89,20 +90,28 @@ namespace DuskDrift
         /// <summary>Builds the music and effects over the first few frames so start-up stays smooth.</summary>
         IEnumerator Pregenerate()
         {
-            foreach (var id in new[] { MusicId.Menu, MusicId.Beach, MusicId.Dunes, MusicId.Castle })
+            // The tunes are long (16 bars each), so the maths runs on a worker thread; only the clip creation happens here.
+            var ids = new[] { MusicId.Menu, MusicId.Beach, MusicId.Dunes, MusicId.Castle };
+            var styles = new[] { Synth.MenuStyle, Synth.BeachStyle, Synth.DunesStyle, Synth.CastleStyle };
+            for (int i = 0; i < ids.Length; i++)
             {
-                GetMusic(id);
-                yield return null;
+                int k = i;
+                System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    var d = Synth.Music(styles[k], 16);
+                    lock (musicData) { musicData[ids[k]] = d; }
+                });
             }
-            foreach (Sfx s in System.Enum.GetValues(typeof(Sfx))) GetSfx(s);
+            foreach (Sfx s in System.Enum.GetValues(typeof(Sfx))) { GetSfx(s); yield return null; }
         }
 
         AudioClip GetMusic(MusicId id)
         {
             if (id == MusicId.None) return null;
             if (music.TryGetValue(id, out var c)) return c;
-            Synth.Style st = id == MusicId.Menu ? Synth.MenuStyle : id == MusicId.Beach ? Synth.BeachStyle : id == MusicId.Dunes ? Synth.DunesStyle : Synth.CastleStyle;
-            c = Synth.ToClip("music " + id, Synth.Music(st, 8), true, 0.9f);
+            float[] data;
+            lock (musicData) { if (!musicData.TryGetValue(id, out data)) return null; }     // still being made
+            c = Synth.ToClip("music " + id, data, true, 0.9f);
             music[id] = c;
             return c;
         }
@@ -222,11 +231,12 @@ namespace DuskDrift
             if (musicWanted != musicPlaying)
             {
                 musicFade = Mathf.MoveTowards(musicFade, 0f, dt * 2.5f);
-                if (musicFade <= 0.001f)
+                var next = GetMusic(musicWanted);
+                if (musicFade <= 0.001f && (next != null || musicWanted == MusicId.None))
                 {
                     musicPlaying = musicWanted;
-                    musicSrc.clip = GetMusic(musicPlaying);
-                    if (musicSrc.clip != null) musicSrc.Play(); else musicSrc.Stop();
+                    musicSrc.clip = next;
+                    if (next != null) musicSrc.Play(); else musicSrc.Stop();
                 }
             }
             else musicFade = Mathf.MoveTowards(musicFade, target, dt * 1.2f);
