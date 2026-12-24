@@ -8,10 +8,15 @@ A behind-the-car arcade racer with a retro pseudo-3D road (the classic arcade "r
 
 ## What's in it
 
+- **Menus**: animated synth-sunset title screen (Play, Settings, Quit), a pause menu (Resume, Restart, Settings, Garage, Main menu) and a settings screen with master, music and effects volume, mouse steering on/off, mouse sensitivity and a controls cheat sheet. Settings are saved. Audio code reads `GameSettings.Music` and `GameSettings.Sfx`.
 - **Garage**: pick a racecar, dune buggy or monster truck on a lit turntable, with three models per class. The car spins a full 360° when you change it, and you can drag it round with the mouse. Stats sheet on the right (speed, braking, traction, power, weight), car cards along the bottom, track picker under the name.
 - **Three tracks**: Sunset Beach, Golden Dunes and Endless Castle (an original lantern-lit castle at night), each with its own sky, sun or moon, scrolling horizon layers, roadside scenery, hills and bends.
+- **Tunnels**: Golden Dunes has two rock tunnels and Endless Castle a gatehouse tunnel. Inside, the road is lit by ceiling lamps and wall strips, with a stepped stone portal at the mouth.
+- **Endless Castle is a point-to-point run**, not a loop: one long trip from the start line to a finish line (the HUD shows how far along you are instead of laps), with a **big jump** just before the finish. Hit the ramp fast and your car flies about a second and a half; traffic and hazards are cleared away so you can land clean, and you score BIG AIR style points.
+- **Garage polish**: a workbench with a pegboard of tools stands beside the tyre stacks, and the camera pushes in and eases back out each time you change vehicle.
 - **Five-lane road** with bend warning signs, a start gantry, barriers and fog.
 - **Obstacles**: slow minivans and box trucks that change lanes, potholes that jolt you (the buggy and truck shrug them off better), and road-works zones that close one or two lanes with signs, barriers and cones.
+- **Swinging hazards**: Endless Castle has striped gantries across the road with **wrecking balls** that swing side to side (their shadow sweeps the road as a warning; a hit spins you and halves your speed, a shield bounces it off). Sunset Beach has **bomber planes** that fly across the road as you approach: each bomb shows a blinking red target, then bursts (spin) and leaves a smouldering crater (slows you). Dunes stay clear. Tuning lives in `Race/SwingHazards.cs`.
 - **Pickups**: coin lines (feed the boost tank), item boxes (Turbo, Overcharge, Oil Drop; cars further back get better items), shield orbs.
 - **Shield (Q)**: four seconds of protection; ram traffic and barriers out of the way. Recharges slowly or from orbs.
 - **Five AI rivals** that brake for bends, pick the clearest lane, dodge road works, grab items and use them, with a gentle catch-up.
@@ -58,8 +63,9 @@ The road and sprites use an unlit shader found by name at runtime. In a standalo
 - **Race**: number of rivals, laps, AI skill range and your name are on GameBootstrap.
 - **Cars**: `Core/CarSpec` holds each car's numbers; the garage stat bars are worked out from them, so the sheet never lies.
 - **Tracks**: `Levels/LevelTheme` holds each level's colours, sky, horizon layers, layout (top-down control points that also drive the minimap), hills and scenery rules.
-- **Obstacles**: `Race/RaceWorld.BuildCourse` places road works, potholes, coins, item boxes, shield orbs and traffic.
+- **Obstacles**: `Race/RaceWorld.BuildCourse` places road works, coins, item boxes, shield orbs and traffic.
 - **Bend physics**: `RaceWorld.Centrifugal` sets how hard bends throw you outwards.
+- **Tunnels and the jump**: `LevelTheme.tunnels` (segment ranges), `pointToPoint` and `finaleJump`; the ramp height is in `LevelKit.BuildTrack`, gravity and the launch cap in `Racer.Gravity` / `Racer.MaxLaunch`.
 
 ## How it works
 
@@ -95,6 +101,8 @@ The cars live in `Assets/Resources/Cars` as PNG sheets with a `.bytes` extension
 ## Credits
 
 - Cars: [Rally Cars Low Poly 3D Models](https://github.com/kayquer/rally-cars-low-poly-3d-models) by Kayque Rotondo, CC0 1.0 (public domain).
+- Intro hero: [Pixel Character Base Animations](https://retraissance.itch.io/pixel-character-base-animations-64x64) by Retraissance, CC0.
+- Full list with licences and what we changed: [CREDITS.md](CREDITS.md).
 
 ## Next steps
 

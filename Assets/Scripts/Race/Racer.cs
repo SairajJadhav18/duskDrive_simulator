@@ -53,6 +53,15 @@ namespace DuskDrift
         public float HazardCooldown;
         public float WallScrape;
         public float SpinAngle;
+
+        // ---- in the air (the big jump) ----
+        public const float Gravity = 10500f;      // world units per second squared
+        public const float MaxLaunch = 8200f;     // fastest climb a ramp can give
+        public bool Airborne;
+        public float Air;                        // height above the road under the car
+        public float WorldY;                     // absolute height while airborne
+        public float VY;
+        public float AirTime;
         public event Action<float> Impact;   // strength 0..1, for camera shake and sound later
 
         // ---- race ----
@@ -85,6 +94,7 @@ namespace DuskDrift
             ShieldTime = 0f; ShieldCharge01 = 0f; Held = PowerUp.None; Coins = 0; Lean = 0f; BumpTime = 0f; HitFlash = 0f;
             LapsDone = 0; LapStartTime = 0f; LastLapTime = -1f; BestLapTime = -1f; Finished = false; FinishTime = 0f; FinishPlace = 0;
             Style = 0; CapBonus = 1f; SpinAngle = 0f;
+            Airborne = false; Air = 0f; WorldY = 0f; VY = 0f; AirTime = 0f;
             Engine.Reset();
         }
 
@@ -183,7 +193,7 @@ namespace DuskDrift
 
             // ---- sideways: steering versus the bend ----
             float curve = track.CurveAt(Z);
-            float grip = Mathf.Clamp01(Mathf.Abs(Speed) / refV * 1.6f);
+            float grip = Mathf.Clamp01(Mathf.Abs(Speed) / refV * 1.6f) * (Airborne ? 0.2f : 1f);
             float steer = Drifting ? Mathf.Clamp(DriftDir * 0.55f + SteerSmoothed * 0.75f, -1.3f, 1.3f) : SteerSmoothed;
             float steerRate = Spec.SteerRate * (Drifting ? 1.4f : 1f);
             X += steer * steerRate * grip * dt * (Speed < 0f ? -1f : 1f);
@@ -206,8 +216,10 @@ namespace DuskDrift
                 X -= Mathf.Sign(X) * 0.02f;
             }
 
+            float zBefore = Z;
             Distance += Speed * dt;
             Z = track.WrapZ(Distance);
+            StepAir(w, track, zBefore, dt, top);
 
             // ---- shield and power-ups ----
             if (ShieldTime > 0f) ShieldTime -= dt;
@@ -221,6 +233,42 @@ namespace DuskDrift
             Engine.Step(Speed, top, inp.Throttle, dt);
             float leanTarget = spinning ? 0f : Mathf.Clamp(steer * Mathf.Min(1f, sp * 1.5f) + (Drifting ? DriftDir * 0.4f : 0f), -1.2f, 1.2f);
             Lean = Mathf.MoveTowards(Lean, leanTarget, dt * 4f);
+        }
+
+        /// <summary>Take off at the ramp's lip, fly, land. The ground never moves; only this car's height does.</summary>
+        void StepAir(RaceWorld w, RoadTrack track, float zBefore, float dt, float top)
+        {
+            if (!Airborne)
+            {
+                Air = 0f;
+                if (track.HasJump && Speed > 0.25f * top)
+                {
+                    float toLip = track.DeltaZ(zBefore, track.JumpLipZ), moved = track.DeltaZ(zBefore, Z);
+                    if (toLip > 0f && toLip <= moved)
+                    {
+                        Airborne = true;
+                        WorldY = track.JumpLipY;
+                        VY = Mathf.Min(MaxLaunch, track.JumpSlope * Speed);
+                        AirTime = 0f;
+                        Drifting = false; DriftTime = 0f;
+                        w.TookOff(this);
+                    }
+                }
+                return;
+            }
+            AirTime += dt;
+            VY -= Gravity * dt;
+            WorldY += VY * dt;
+            Air = WorldY - track.YAt(Z);
+            if (Air <= 0f && VY < 0f)
+            {
+                float impact = Mathf.Clamp01(-VY / MaxLaunch);
+                Airborne = false; Air = 0f;
+                Speed *= 1f - 0.07f * impact;
+                BumpTime = Mathf.Max(BumpTime, 0.2f + 0.35f * impact);
+                w.Landed(this, impact, AirTime);
+                VY = 0f;
+            }
         }
 
         public void UsePowerUp(RaceWorld w)

@@ -29,11 +29,11 @@ namespace DuskDrift
             if (gas) s.Throttle = Mathf.Max(s.Throttle, 1f);
             else if (brake) s.Throttle = Mathf.Min(s.Throttle, -1f);
 
-            if ((gas || brake) && Mathf.Abs(s.Steer) < 0.01f && Screen.width > 0)
+            if (GameSettings.MouseSteer && (gas || brake) && Mathf.Abs(s.Steer) < 0.01f && Screen.width > 0)
             {
                 float off = GameInput.MousePosition().x / Screen.width - 0.5f;
                 if (Mathf.Abs(off) > mouseDeadZone)
-                    s.Steer = Mathf.Clamp((off - Mathf.Sign(off) * mouseDeadZone) / mouseSteerRange, -1f, 1f);
+                    s.Steer = Mathf.Clamp((off - Mathf.Sign(off) * mouseDeadZone) * GameSettings.MouseSensitivity / mouseSteerRange, -1f, 1f);
             }
             return s;
         }
