@@ -241,10 +241,16 @@ namespace DuskDrift
                 Label(centre, "OIL!", huge, new Color(0.75f, 0.55f, 1f));
             else if (!p.Finished && !countdown && p.Lap == world.TotalLaps && world.RaceTime - p.LapStartTime < 2.5f && world.TotalLaps > 1)
                 Label(centre, "FINAL LAP", huge, Pink);
-            else if (!countdown && !p.Finished && JumpAhead(p) && Mathf.Repeat(Time.unscaledTime, 0.6f) < 0.4f)
-                Label(new Rect(0f, H * 0.30f, W, 60f * s), "BIG JUMP AHEAD", center, new Color(1f, 0.82f, 0.12f));
             else if (!countdown && WorksAhead(p) && Mathf.Repeat(Time.unscaledTime, 0.6f) < 0.4f)
                 Label(new Rect(0f, H * 0.30f, W, 60f * s), "ROAD WORKS AHEAD", center, new Color(1f, 0.78f, 0.12f));
+
+            // ---- road signs that pop up before a tunnel or the big jump ----
+            if (!countdown && !p.Finished && world.CurrentPhase == RaceWorld.Phase.Racing)
+            {
+                bool jump = JumpAhead(p), tun = !jump && TunnelAhead(p);
+                if (jump || tun) WarningSign(W, H, jump ? "JUMP AHEAD" : "TUNNEL AHEAD", jump ? "!" : "II", new Color(1f, 0.82f, 0.12f));
+                else signTime = 0f;
+            }
 
             // ---- controls reminder for the first seconds ----
             if (countdown || world.RaceTime < 10f)
@@ -295,6 +301,38 @@ namespace DuskDrift
                 float flip = Mathf.Abs(Mathf.Sin(T * (4f + h * 4f) + i));
                 Box(new Rect(x, y, 5f * s, Mathf.Max(1f, 7f * s * flip)), cols[i % cols.Length]);
             }
+        }
+
+        float signTime;
+
+        /// <summary>A yellow road sign with a dark border that pops in with a bounce and keeps pulsing while the hazard is ahead.</summary>
+        void WarningSign(float W, float H, string text, string icon, Color col)
+        {
+            signTime += Time.unscaledDeltaTime;
+            float pop = Mathf.Clamp01(signTime / 0.25f);
+            float sc = pop < 1f ? 1.25f * Mathf.Sin(pop * Mathf.PI * 0.5f) : 1f + 0.04f * Mathf.Sin(signTime * 9f);
+            float w = 380f * s * sc, h = 120f * s * sc;
+            var r = new Rect((W - w) * 0.5f, H * 0.27f - h * 0.5f, w, h);
+            var dark = new Color(0.07f, 0.07f, 0.1f, 1f);
+            Box(new Rect(r.x - 8f * s, r.y - 8f * s, r.width + 16f * s, r.height + 16f * s), dark);
+            Box(r, col);
+            Box(new Rect(r.x + 6f * s, r.y + 6f * s, r.width - 12f * s, r.height - 12f * s), dark);
+            Box(new Rect(r.x + 10f * s, r.y + 10f * s, r.width - 20f * s, r.height - 20f * s), col);
+            var st = new GUIStyle(center) { fontSize = Mathf.RoundToInt(44f * s * sc), alignment = TextAnchor.MiddleCenter };
+            var tr = new Rect(r.x + 10f * s, r.y, r.width - 20f * s, r.height);
+            st.normal.textColor = dark;
+            GUI.Label(tr, text, st);
+        }
+
+        bool TunnelAhead(Racer p)
+        {
+            var tr = world.Track;
+            if (tr.Tunnel == null) return false;
+            int a = tr.SegmentAt(p.Z);
+            if (tr.IsTunnel(a)) return false;
+            for (int i = 1; i <= 70; i++)       // 70 segments = 14000 units, same lead as the jump sign
+                if (tr.TunnelStart[tr.Wrap(a + i)]) return true;
+            return false;
         }
 
         bool JumpAhead(Racer p)
