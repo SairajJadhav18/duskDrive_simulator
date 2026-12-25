@@ -334,8 +334,8 @@ namespace DuskDrift
             var dia = new Rect(board.x, board.y, bw, bh);
 
             // bulbs along the four rim edges (the corners are rounded, so each edge stops short of them)
-            float br = 4.8f * k;
-            int per = Mathf.Max(6, Mathf.RoundToInt(bw / (24f * k)));
+            float br = 9.5f * k;
+            int per = 6;                                              // 24 bulbs in all, so alternate bulbs are lit with no gap at the seam
             int total = per * 4, step = Mathf.FloorToInt(signTime * 14f);
             Vector2 L = new Vector2(dia.x + 0.02f * bw, dia.center.y), Tp = new Vector2(dia.center.x, dia.y + 0.03f * bh),
                     Rr = new Vector2(dia.xMax - 0.02f * bw, dia.center.y), Bt = new Vector2(dia.center.x, dia.yMax - 0.03f * bh);
@@ -344,13 +344,13 @@ namespace DuskDrift
             {
                 int e = i / per; float f = 0.10f + 0.80f * ((i % per) + 0.5f) / per;
                 var p = Vector2.Lerp(corners[e], corners[(e + 1) % 4], f);
-                bool lit = ((i - step) % 3 + 3) % 3 == 0;
-                Circle(p, br + 1.2f * s, new Color(0.35f, 0.22f, 0.05f, 1f));
+                bool lit = ((i - step) % 2 + 2) % 2 == 0;
+                Circle(p, br + 2.2f * s, new Color(0.35f, 0.22f, 0.05f, 1f));
                 if (lit)
                 {
-                    Circle(p, br * 2.3f, new Color(1f, 0.55f, 0.1f, 0.28f));
-                    Circle(p, br, new Color(1f, 0.55f, 0.18f, 1f));
-                    Circle(p, br * 0.5f, new Color(1f, 0.93f, 0.7f, 1f));
+                    Circle(p, br * 1.9f, new Color(1f, 0.55f, 0.1f, 0.42f));
+                    Circle(p, br, new Color(1f, 0.62f, 0.12f, 1f));
+                    Circle(p, br * 0.6f, new Color(1f, 1f, 0.85f, 1f));
                 }
                 else Circle(p, br, new Color(0.55f, 0.2f, 0.08f, 1f));
             }
