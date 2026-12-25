@@ -12,7 +12,7 @@ namespace DuskDrift
         public bool paused, menuOpen;
         public System.Action OnRetry, OnGarage, OnMainMenu;
 
-        GUIStyle tag, small, midRight, big, banner, row, rowRight, btn, hint, timeBig;
+        GUIStyle tagStyle, small, midRight, big, banner, row, rowRight, btn, hint, timeBig;
         float styleFor = -1f, s = 1f;
         float shownAt = -1f;
         bool wasFinished;
@@ -28,13 +28,13 @@ namespace DuskDrift
         void Styles()
         {
             float scale = Screen.height / 1080f;
-            if (tag != null && Mathf.Approximately(scale, styleFor)) return;
+            if (tagStyle != null && Mathf.Approximately(scale, styleFor)) return;
             styleFor = scale; s = scale;
             GUIStyle Make(int size, TextAnchor a, FontStyle f = FontStyle.Bold) => new GUIStyle(GUI.skin.label)
             {
                 fontSize = Mathf.Max(8, Mathf.RoundToInt(size * s)), fontStyle = f, alignment = a, wordWrap = false, clipping = TextClipping.Overflow
             };
-            tag = Make(54, TextAnchor.MiddleLeft, FontStyle.BoldAndItalic);
+            tagStyle = Make(54, TextAnchor.MiddleLeft, FontStyle.BoldAndItalic);
             small = Make(26, TextAnchor.MiddleLeft);
             midRight = Make(34, TextAnchor.MiddleRight);
             big = Make(54, TextAnchor.MiddleRight, FontStyle.BoldAndItalic);
@@ -64,7 +64,7 @@ namespace DuskDrift
 
             // Top left, where the race position would be
             float x0 = 44f * s;
-            UiKit.Embossed(new Rect(x0, 18f * s, 520f * s, 70f * s), "TIME TRIAL", tag, Cream, k * 0.6f);
+            UiKit.Embossed(new Rect(x0, 18f * s, 520f * s, 70f * s), "TIME TRIAL", tagStyle, Cream, k * 0.6f);
             UiKit.Embossed(new Rect(x0, 84f * s, 520f * s, 40f * s), state.Best != null ? "RACING YOUR GHOST" : "SET A TIME TO MAKE A GHOST", small, Ghostly, k * 0.5f);
 
             // Top right, under the lap and best lap lines
