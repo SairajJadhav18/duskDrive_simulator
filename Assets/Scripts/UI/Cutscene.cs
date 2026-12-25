@@ -3028,7 +3028,7 @@ namespace DuskDrift
         static readonly string[] rivalName = { "MOCHI", "STATIC", "JUNIPER", "PIXEL", "NOVA" };
         static readonly int[] rivalCol = { 0x06d6a0, 0x4cc9f0, 0xef476f, 0xffd166, 0xc77dff };
         static readonly int[] stepOf = { 2, 1, 3, 0, 4 };                                // which step each stands on: the best in the middle, the rest falling away to both sides
-        static readonly float[] parkX = { 56f, 91f, 264f, 62f, 230f }, parkY = { 142f, 122f, 142f, 107f, 121f }, parkM = { 14.5f, 11.3f, 13f, 9.2f, 11.3f };      // where each car stands, and how many pixels a metre is there
+        static readonly float[] parkX = { 71f, 96f, 249f, 58f, 224f }, parkY = { 128f, 113f, 128f, 112f, 113f }, parkM = { 9.2f, 7f, 8.6f, 6.6f, 7f };      // where each car stands, and how many pixels a metre is there: well back, level with the podium, and clear of the road
         const int RivalW = 48, RivalH = 76, RivalFrames = 6;
         Texture2D rivalTex, parkTex; bool rivalTried;
 
@@ -3199,7 +3199,7 @@ namespace DuskDrift
             ParkedRivals(tt);
             // foreground spectators at the barrier, cheering
             for (int sd = -1; sd <= 1; sd += 2)
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < 3; i++)
                 {
                     float h = Hs(i * 3.3f + sd * 9f);
                     int v = (int)(h * crowdVariants) % crowdVariants;
