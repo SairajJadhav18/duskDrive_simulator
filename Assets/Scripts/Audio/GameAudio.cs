@@ -311,7 +311,7 @@ namespace DuskDrift
 
                 // tunnels: up a little (about two semitones) while inside
                 int seg = Mathf.FloorToInt(player.Z / RoadTrack.SegLen);
-                if (world.Track.IsTunnel(world.Track.Wrap(seg))) target *= 1.12f;
+                target *= 1f + 0.12f * world.Track.TunnelLight(world.Track.Wrap(seg));   // eases in with the tunnel light
 
                 // oil: a quick tape wind-down, a beat of dreamy low, then recover
                 if (player.OilHits != lastOilHits) { lastOilHits = player.OilHits; oilT = 0f; }

@@ -405,13 +405,17 @@ namespace DuskDrift
             GUI.Label(new Rect(dia.x, dia.center.y + 44f * k, bw, 34f * k), note, sm);
         }
 
+        /// <summary>How far ahead a warning sign shows: the old fixed distance plus two seconds of driving at the current speed, so it is two seconds earlier at any speed.</summary>
+        static float SignLead(Racer p, float baseLead) => baseLead + 2f * Mathf.Max(0f, p.Speed);
+
         bool TunnelAhead(Racer p)
         {
             var tr = world.Track;
             if (tr.Tunnel == null) return false;
             int a = tr.SegmentAt(p.Z);
             if (tr.IsTunnel(a)) return false;
-            for (int i = 1; i <= 70; i++)       // 70 segments = 14000 units, same lead as the jump sign
+            int ahead = Mathf.CeilToInt(SignLead(p, 14000f) / RoadTrack.SegLen);
+            for (int i = 1; i <= ahead; i++)
                 if (tr.TunnelStart[tr.Wrap(a + i)]) return true;
             return false;
         }
@@ -420,7 +424,7 @@ namespace DuskDrift
         {
             if (!world.Track.HasJump || p.Airborne) return false;
             float d = world.Track.DeltaZ(p.Z, world.Track.JumpLipZ);
-            return d > 0f && d < 14000f;
+            return d > 0f && d < SignLead(p, 14000f);
         }
 
         bool WorksAhead(Racer p)
