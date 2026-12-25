@@ -5,7 +5,7 @@ Every third-party asset used in the game, with author, link and licence. Everyth
 | Asset | Author | Link | Licence | What we changed |
 | --- | --- | --- | --- | --- |
 | Rally Cars Low Poly 3D Models (all player and rival cars, garage turntables, the intro racecar and its rusted version) | Kayque Rotondo | https://github.com/kayquer/rally-cars-low-poly-3d-models | CC0 1.0 (public domain) | Pre-rendered into pixel-art sprite sheets (`Tools/CarBaker`); the default racecar is recoloured red with orange and yellow stripes, and a rusted, wheel-less copy is made for the intro (`Tools/Recolor`) |
-| Pixel Character Base Animations (64x64) (the hero in the intro) | Retraissance | https://retraissance.itch.io/pixel-character-base-animations-64x64 | CC0 / public domain (stated on the page) | Background keyed out, recoloured with red, orange and yellow stripes and deep red trousers, 14 frames picked (`Tools/Recolor/bake_intro_art.py`) |
+| Pixel Character Base Animations (64x64) (the hero in the intro) | Retraissance | https://retraissance.itch.io/pixel-character-base-animations-64x64 | CC0 / public domain (stated on the page) | The hero is now our own full-size drawing (`Tools/Recolor/figure.py`) designed after this base; the original recolour stays as the fallback sprite. Background keyed out, recoloured with red, orange and yellow stripes and deep red trousers, 14 frames picked (`Tools/Recolor/bake_intro_art.py`) |
 
 ## Planned, not in the game yet
 
