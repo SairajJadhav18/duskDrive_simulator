@@ -305,22 +305,51 @@ namespace DuskDrift
 
         float signTime;
 
-        /// <summary>A yellow road sign with a dark border that pops in with a bounce and keeps pulsing while the hazard is ahead.</summary>
+        /// <summary>A vintage marquee road sign: dark panel, a border of round bulbs with lights chasing around it, big lit lettering.
+        /// It pops in with a bounce; only the bulbs move, so the words stay steady and easy to read.</summary>
         void WarningSign(float W, float H, string text, string icon, Color col)
         {
             signTime += Time.unscaledDeltaTime;
             float pop = Mathf.Clamp01(signTime / 0.25f);
-            float sc = pop < 1f ? 1.25f * Mathf.Sin(pop * Mathf.PI * 0.5f) : 1f + 0.04f * Mathf.Sin(signTime * 9f);
-            float w = 380f * s * sc, h = 120f * s * sc;
+            float sc = pop < 1f ? 1.25f * Mathf.Sin(pop * Mathf.PI * 0.5f) : 1f;
+            float w = 520f * s * sc, h = 150f * s * sc;
             var r = new Rect((W - w) * 0.5f, H * 0.27f - h * 0.5f, w, h);
-            var dark = new Color(0.07f, 0.07f, 0.1f, 1f);
-            Box(new Rect(r.x - 8f * s, r.y - 8f * s, r.width + 16f * s, r.height + 16f * s), dark);
-            Box(r, col);
-            Box(new Rect(r.x + 6f * s, r.y + 6f * s, r.width - 12f * s, r.height - 12f * s), dark);
-            Box(new Rect(r.x + 10f * s, r.y + 10f * s, r.width - 20f * s, r.height - 20f * s), col);
-            var st = new GUIStyle(center) { fontSize = Mathf.RoundToInt(44f * s * sc), alignment = TextAnchor.MiddleCenter };
-            var tr = new Rect(r.x + 10f * s, r.y, r.width - 20f * s, r.height);
-            st.normal.textColor = dark;
+            var dark = new Color(0.10f, 0.03f, 0.08f, 1f);
+            var metal = new Color(0.55f, 0.42f, 0.18f, 1f);
+            Box(new Rect(r.x - 6f * s, r.y - 6f * s, r.width + 12f * s, r.height + 12f * s), new Color(0.03f, 0.02f, 0.04f, 1f));
+            Box(new Rect(r.x - 2f * s, r.y - 2f * s, r.width + 4f * s, r.height + 4f * s), metal);
+            Box(r, dark);
+            Box(new Rect(r.x + 26f * s * sc, r.y + 26f * s * sc, r.width - 52f * s * sc, r.height - 52f * s * sc), new Color(0.2f, 0.05f, 0.1f, 1f));
+
+            // bulbs round the edge: every third one is lit, and the lit ones step round the sign
+            float inset = 13f * s * sc, spacing = 30f * s * sc, br = 5.5f * s * sc;
+            float bw = r.width - 2f * inset, bh = r.height - 2f * inset;
+            int nx = Mathf.Max(2, Mathf.RoundToInt(bw / spacing)), ny = Mathf.Max(2, Mathf.RoundToInt(bh / spacing));
+            int total = 2 * (nx + ny), step = Mathf.FloorToInt(signTime * 14f);
+            for (int i = 0; i < total; i++)
+            {
+                Vector2 p;
+                if (i < nx) p = new Vector2(r.x + inset + bw * i / nx, r.y + inset);
+                else if (i < nx + ny) p = new Vector2(r.xMax - inset, r.y + inset + bh * (i - nx) / ny);
+                else if (i < 2 * nx + ny) p = new Vector2(r.xMax - inset - bw * (i - nx - ny) / nx, r.yMax - inset);
+                else p = new Vector2(r.x + inset, r.yMax - inset - bh * (i - 2 * nx - ny) / ny);
+                bool lit = ((i - step) % 3 + 3) % 3 == 0;
+                Circle(p, br + 1.5f * s, new Color(0.03f, 0.02f, 0.02f, 1f));
+                if (lit)
+                {
+                    Circle(p, br * 2.1f, new Color(1f, 0.75f, 0.2f, 0.25f));
+                    Circle(p, br, new Color(1f, 0.93f, 0.55f, 1f));
+                }
+                else Circle(p, br, new Color(0.38f, 0.24f, 0.08f, 1f));
+            }
+
+            var st = new GUIStyle(center) { fontSize = Mathf.RoundToInt(54f * s * sc), alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            var tr = new Rect(r.x, r.y, r.width, r.height);
+            // neon glow behind the letters, then the letters
+            st.normal.textColor = new Color(1f, 0.55f, 0.1f, 0.5f);
+            foreach (var o in new[] { new Vector2(-2, 0), new Vector2(2, 0), new Vector2(0, -2), new Vector2(0, 2) })
+                GUI.Label(new Rect(tr.x + o.x * s, tr.y + o.y * s, tr.width, tr.height), text, st);
+            st.normal.textColor = new Color(1f, 0.92f, 0.45f, 1f);
             GUI.Label(tr, text, st);
         }
 
