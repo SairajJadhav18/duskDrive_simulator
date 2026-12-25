@@ -135,6 +135,26 @@ namespace DuskDrift
 #endif
         }
 
+        // ---------- Air tricks (the same keys, but only while the car is flying) ----------
+
+        /// <summary>Q on keyboard (flat spin), left bumper on a gamepad.</summary>
+        public static bool TrickSpinPressed() => ShieldPressed();
+
+        /// <summary>E on keyboard (barrel roll), X / square on a gamepad.</summary>
+        public static bool TrickRollPressed() => PowerUpPressed();
+
+        /// <summary>C on keyboard (side tilt), Y / triangle on a gamepad.</summary>
+        public static bool TrickTiltPressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            var k = Keyboard.current;
+            var g = Gamepad.current;
+            return (k != null && k.cKey.wasPressedThisFrame) || (g != null && g.buttonNorth.wasPressedThisFrame);
+#else
+            return Input.GetKeyDown(KeyCode.C);
+#endif
+        }
+
         // ---------- Mouse ----------
 
         public static bool MouseGas()
