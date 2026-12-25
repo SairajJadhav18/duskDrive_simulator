@@ -30,6 +30,37 @@ namespace DuskDrift
             set { Load(); if (mouseSteer == value) return; mouseSteer = value; PlayerPrefs.SetInt(Prefix + "MouseSteer", value ? 1 : 0); Commit(); }
         }
 
+        public const int NameMax = 10;
+        static string driverName = "YOU";
+
+        /// <summary>The player's driver name: shown in standings, name tags and results. Kept between sessions; not touched by ResetToDefaults.</summary>
+        public static string DriverName
+        {
+            get { Load(); return driverName; }
+            set
+            {
+                Load();
+                string clean = CleanName(value);
+                if (clean == driverName) return;
+                driverName = clean;
+                PlayerPrefs.SetString(Prefix + "DriverName", clean);
+                Commit();
+            }
+        }
+
+        /// <summary>Upper case, letters, digits, space, dash, underscore and dot only, trimmed, at most NameMax long; "YOU" if empty.</summary>
+        public static string CleanName(string raw)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (char c in (raw ?? "").ToUpperInvariant())
+            {
+                if (sb.Length >= NameMax) break;
+                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '_' || c == '.') sb.Append(c);
+            }
+            string s = sb.ToString().Trim();
+            return s.Length == 0 ? "YOU" : s;
+        }
+
         static void Load()
         {
             if (loaded) return;
@@ -39,6 +70,7 @@ namespace DuskDrift
             sfx = PlayerPrefs.GetFloat(Prefix + "Sfx", sfx);
             mouseSens = PlayerPrefs.GetFloat(Prefix + "MouseSens", mouseSens);
             mouseSteer = PlayerPrefs.GetInt(Prefix + "MouseSteer", 1) != 0;
+            driverName = CleanName(PlayerPrefs.GetString(Prefix + "DriverName", "YOU"));
         }
 
         static void Set(ref float field, float v, string key)
