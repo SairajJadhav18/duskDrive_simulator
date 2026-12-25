@@ -26,6 +26,7 @@ namespace DuskDrift
         int row, titleRow, activeSlider = -1;
         float openedAt;
 
+        GUIStyle nameStyle; float nameStyleFor = -1f;
         GUIStyle logoA, logoB, tagline, btn, label, value, hint, bannerStyle, small;
         float styleFor = -1f, s = 1f;
         Texture2D disc;
@@ -48,8 +49,20 @@ namespace DuskDrift
             below = mode; mode = Mode.Settings; row = 0; onSettingsClosed = closed; openedAt = Time.unscaledTime;
         }
 
+        bool typingName, focusName;
+        string nameDraft = "";
+
+        void StopTyping()
+        {
+            GameSettings.DriverName = nameDraft;
+            nameDraft = GameSettings.DriverName;
+            typingName = false; focusName = false;
+            GUI.FocusControl(null);
+        }
+
         void CloseSettings()
         {
+            if (typingName) StopTyping();
             GameSettings.Apply();
             activeSlider = -1;
             mode = below;
@@ -66,7 +79,7 @@ namespace DuskDrift
 
         // ---------------- keyboard / gamepad ----------------
 
-        const int SettingsRows = 6;   // master, music, sfx, mouse steering, mouse sensitivity, back
+        const int SettingsRows = 7;   // master, music, sfx, mouse steering, mouse sensitivity, driver name, back
 
         void Update()
         {
@@ -78,12 +91,19 @@ namespace DuskDrift
                 if (GameInput.ConfirmPressed()) ChooseTitle(titleRow);
                 return;
             }
+            if (typingName)
+            {
+                // Letters go to the text field; Enter or Esc finish typing, nothing else is read as a menu key.
+                if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Escape)) StopTyping();
+                return;
+            }
             row = (row + v + SettingsRows) % SettingsRows;
             if (GameInput.BackPressed()) { CloseSettings(); return; }
             if (h != 0) Nudge(row, h);
             if (GameInput.ConfirmPressed())
             {
-                if (row == 5) CloseSettings();
+                if (row == 6) CloseSettings();
+                else if (row == 5) { nameDraft = GameSettings.DriverName; focusName = true; }
                 else if (row == 3) GameSettings.MouseSteer = !GameSettings.MouseSteer;
             }
         }
@@ -295,8 +315,30 @@ namespace DuskDrift
             Slider(4, "MOUSE SENSITIVITY", sens, v => GameSettings.MouseSensitivity = Mathf.Lerp(GameSettings.MouseSensMin, GameSettings.MouseSensMax, v),
                 new Rect(rx, y + rh * 4f, rw, rh), k, new Color(0.7f, 1f, 0.55f), GameSettings.MouseSensitivity.ToString("0.0") + "x");
 
+            // driver name
+            var nr = new Rect(rx, y + rh * 5f, rw, rh);
+            RowBack(5, nr);
+            GUI.Label(new Rect(nr.x + 16f * s, nr.y, nr.width * 0.36f, nr.height), "DRIVER NAME", label);
+            var field = new Rect(nr.x + nr.width * 0.40f, nr.y + 12f * s, nr.width * 0.60f, nr.height - 24f * s);
+            Fill(field, typingName ? new Color(1f, 0.85f, 0.3f, 0.25f) : new Color(0f, 0f, 0f, 0.35f));
+            if (!typingName) nameDraft = GameSettings.DriverName;
+            if (nameStyle == null || !Mathf.Approximately(nameStyleFor, s))
+            {
+                nameStyleFor = s;
+                nameStyle = new GUIStyle(GUI.skin.textField) { fontSize = Mathf.Max(8, Mathf.RoundToInt(32f * s)), fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
+                nameStyle.normal.textColor = nameStyle.focused.textColor = nameStyle.hover.textColor = Cream;
+                nameStyle.normal.background = nameStyle.focused.background = nameStyle.hover.background = null;
+            }
+            GUI.SetNextControlName("driverName");
+            string typed = GUI.TextField(field, nameDraft, GameSettings.NameMax, nameStyle);
+            if (focusName) { GUI.FocusControl("driverName"); focusName = false; }
+            bool focused = GUI.GetNameOfFocusedControl() == "driverName";
+            if (focused && !typingName) { typingName = true; row = 5; }
+            else if (!focused && typingName && Event.current.type == EventType.Repaint) StopTyping();
+            if (typingName) nameDraft = typed.ToUpperInvariant();
+
             // controls cheat sheet
-            var box = new Rect(rx, y + rh * 5f + 14f * s, rw, 150f * s);
+            var box = new Rect(rx, y + rh * 6f + 10f * s, rw, 140f * s);
             UiKit.Inset(box, k);
             string[] lines =
             {
@@ -305,16 +347,16 @@ namespace DuskDrift
                 "R: restart      G: garage      Esc: pause      1 2 3 / Tab: track",
             };
             for (int i = 0; i < lines.Length; i++)
-                GUI.Label(new Rect(box.x + 24f * s, box.y + (14f + i * 40f) * s, box.width - 48f * s, 40f * s), lines[i], small);
+                GUI.Label(new Rect(box.x + 24f * s, box.y + (10f + i * 40f) * s, box.width - 48f * s, 40f * s), lines[i], small);
 
             // back + reset
             float by = py + ph - 120f * s;
             var back = new Rect(rx, by, rw * 0.62f, 88f * s);
             var reset = new Rect(back.xMax + 20f * s, by, rw - back.width - 20f * s, 88f * s);
-            if (back.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseMove) row = 5;
-            if (UiKit.Button(back, "BACK", btn, ButtonSkin.Green, k, Cream, row == 5)) CloseSettings();
+            if (back.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseMove) row = 6;
+            if (UiKit.Button(back, "BACK", btn, ButtonSkin.Green, k, Cream, row == 6)) CloseSettings();
             if (UiKit.Button(reset, "RESET", btn, ButtonSkin.Orange, k, Cream)) GameSettings.ResetToDefaults();
-            UiKit.Embossed(new Rect(px, py + ph + 8f * s, pw, 30f * s), "W/S pick  ·  A/D change  ·  ESC back", hint, new Color(1f, 1f, 1f, 0.75f), k);
+            UiKit.Embossed(new Rect(px, py + ph + 8f * s, pw, 30f * s), "W/S pick  ·  A/D change  ·  Enter on name to type  ·  ESC back", hint, new Color(1f, 1f, 1f, 0.75f), k);
         }
 
         void RowBack(int i, Rect r)

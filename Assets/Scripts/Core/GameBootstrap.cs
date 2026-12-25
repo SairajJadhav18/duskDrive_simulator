@@ -16,7 +16,6 @@ namespace DuskDrift
         [Tooltip("Lowest and highest rival skill. 1 = drives at the car's full top speed.")]
         public Vector2 aiSkillRange = new Vector2(0.88f, 0.97f);
         public int levelSeed = 7;
-        public string playerName = "YOU";
 
         static readonly string[] RivalNames = { "MOCHI", "STATIC", "JUNIPER", "PIXEL", "NOVA", "BISCUIT", "MOTH" };
 
@@ -177,7 +176,7 @@ namespace DuskDrift
             var playerSpec = CarSpec.Upgraded(car);
             var player = new Racer
             {
-                Name = playerName, IsPlayer = true, Spec = playerSpec, ArtId = carArt, Color = ThemePalette.Hex("#FFD166"),
+                Name = GameSettings.DriverName, IsPlayer = true, Spec = playerSpec, ArtId = carArt, Color = ThemePalette.Hex("#FFD166"),
                 Input = new PlayerDriver(),
                 Autopilot = new AIDriver(0.95f, 999) { RubberBand = false }
             };
