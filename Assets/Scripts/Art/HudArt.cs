@@ -476,6 +476,32 @@ namespace DuskDrift
         /// The banner the pods hang on: a chrome rounded frame around dark smoked glass with a reflection
         /// band along the top. Nine-slice with border 40 of 128.
         /// </summary>
+        /// <summary>A rounded diamond marquee board: dark gold rim, cream face lit brightest in the middle. Drawn stretched wide.</summary>
+        public static PixelCanvas SignBoard(int n = 256)
+        {
+            var cv = new PixelCanvas(n) { Wrap = false };
+            float c = n / 2f, hw = n * 0.345f, r = n * 0.085f, rim = n * 0.028f, k = 0.70710678f;
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float px = x + 0.5f - c, py = y + 0.5f - c;
+                    float u = (px + py) * k, v = (px - py) * k;
+                    float d = RoundBox(u, v, hw, hw, r);
+                    if (d > 0.7f) continue;
+                    Color col;
+                    if (d > -rim) col = Color.Lerp(new Color(0.42f, 0.30f, 0.09f), new Color(0.80f, 0.60f, 0.22f), Smooth(-rim, 0f, -Mathf.Abs(d + rim * 0.5f) * 2f + rim));
+                    else if (d > -rim - n * 0.008f) col = new Color(0.97f, 0.93f, 0.8f);
+                    else
+                    {
+                        float glow = 1f - Smooth(0f, hw, Mathf.Sqrt(px * px + py * py * 0.9f));
+                        col = Color.Lerp(new Color(0.96f, 0.90f, 0.74f), new Color(1f, 0.99f, 0.93f), glow);
+                    }
+                    col.a = Mathf.Clamp01(0.7f - d);
+                    cv.Px[y * n + x] = col;
+                }
+            return cv;
+        }
+
         public static PixelCanvas Banner(int n = 128)
         {
             var cv = new PixelCanvas(n) { Wrap = false };

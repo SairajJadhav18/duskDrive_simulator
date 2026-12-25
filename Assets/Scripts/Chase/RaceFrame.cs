@@ -262,7 +262,7 @@ namespace DuskDrift
         }
 
         /// <summary>A standing sprite with its bottom centre at (z, x), raised by height world units.</summary>
-        bool Stand(int id, float z, float x, float worldWidth, float height, Color tint, float skew = 0f, bool flipX = false, float squashY = 1f, float rot = 0f, float sink = 0f)
+        bool Stand(int id, float z, float x, float worldWidth, float height, Color tint, float skew = 0f, bool flipX = false, float squashY = 1f, float rot = 0f, float sink = 0f, float pivot = 0.5f)
         {
             if (id < 0) return false;
             if (!View.Place(z, x, out float sx, out float sy, out float sc, out int slot, out float clip)) return false;
@@ -286,11 +286,11 @@ namespace DuskDrift
             var s = new Spr { dist = Dist(z), uv = uv, col = c };
             if (rot != 0f)
             {
-                float cx = sx, cy = sy + h / 2f, cs = Mathf.Cos(rot), sn = Mathf.Sin(rot), hw = wdt / 2f, hh = h / 2f;
-                s.x0 = cx + (-hw) * cs - (-hh) * sn; s.y0 = cy + (-hw) * sn + (-hh) * cs;
-                s.x1 = cx + hw * cs - (-hh) * sn; s.y1 = cy + hw * sn + (-hh) * cs;
-                s.x2 = cx + hw * cs - hh * sn; s.y2 = cy + hw * sn + hh * cs;
-                s.x3 = cx + (-hw) * cs - hh * sn; s.y3 = cy + (-hw) * sn + hh * cs;
+                float cx = sx, cy = sy + h * pivot, cs = Mathf.Cos(rot), sn = Mathf.Sin(rot), hw = wdt / 2f, lo = -h * pivot, hi = h * (1f - pivot);
+                s.x0 = cx + (-hw) * cs - lo * sn; s.y0 = cy + (-hw) * sn + lo * cs;
+                s.x1 = cx + hw * cs - lo * sn; s.y1 = cy + hw * sn + lo * cs;
+                s.x2 = cx + hw * cs - hi * sn; s.y2 = cy + hw * sn + hi * cs;
+                s.x3 = cx + (-hw) * cs - hi * sn; s.y3 = cy + (-hw) * sn + hi * cs;
             }
             else
             {
@@ -438,6 +438,20 @@ namespace DuskDrift
                 float bounce = r.BumpTime > 0f ? Mathf.Abs(Mathf.Sin(r.BumpTime * 25f)) * 90f * r.BumpTime : 0f;
                 // Steering and drifting turn the nose; a spin-out runs through every frame
                 float yaw = r.SpinTime > 0f ? r.SpinAngle : r.Lean * 22f + (r.Drifting ? r.DriftDir * 14f : 0f);
+                // Air tricks: spin runs through every yaw frame, the barrel roll turns the sprite a full circle, the tilt leans it over and back
+                float trickRot = 0f;
+                if (r.Airborne && r.TrickKind != Racer.Trick.None)
+                {
+                    float t = r.TrickT, e = t * t * (3f - 2f * t);
+                    switch (r.TrickKind)
+                    {
+                        case Racer.Trick.Spin: yaw += r.TrickDir * 360f * e; break;
+                        case Racer.Trick.Roll: trickRot = -r.TrickDir * Mathf.PI * 2f * e; break;
+                        case Racer.Trick.Tilt:
+                            float lean = Mathf.Sin(Mathf.PI * t); lean = lean * lean * (3f - 2f * lean);
+                            trickRot = -r.TrickDir * 0.42f * lean; yaw += r.TrickDir * 10f * lean; break;
+                    }
+                }
                 int id = carFrames[art.Id][CarArtCatalog.RaceFrame(yaw)];
                 Color tint = r.HitFlash > 0f ? new Color(1f, 0.75f, 0.75f) : Color.white;
                 float z = CarZ(r.Z, r.Length);
@@ -447,7 +461,7 @@ namespace DuskDrift
                     Flat(smokeId, z, r.X, bodyW * 1.5f, 420f, new Color(0f, 0f, 0f, 0.55f * fade));    // shadow on the road below, only while it is in the air
                 }
                 float lift = r.Air;
-                if (!Stand(id, z, r.X, wdt, bounce + lift - CarArtCatalog.RaceAnchor * wdt, tint, 0f, false, 1f, 0f, CarArtCatalog.RaceAnchor * wdt)) continue;
+                if (!Stand(id, z, r.X, wdt, bounce + lift - CarArtCatalog.RaceAnchor * wdt, tint, 0f, false, 1f, trickRot, CarArtCatalog.RaceAnchor * wdt, 0.35f)) continue;
                 float carX = lastX, carW = lastW, carTop = lastY - carW * (1f - CarArtCatalog.RaceAnchor) + carW * (art.Height / CarArtCatalog.RaceMeters) * 1.25f;
                 z = r.Z - r.Length * 0.5f;
 

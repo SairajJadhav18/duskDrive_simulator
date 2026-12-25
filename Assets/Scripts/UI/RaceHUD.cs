@@ -241,15 +241,25 @@ namespace DuskDrift
                 Label(centre, "OIL!", huge, new Color(0.75f, 0.55f, 1f));
             else if (!p.Finished && !countdown && p.Lap == world.TotalLaps && world.RaceTime - p.LapStartTime < 2.5f && world.TotalLaps > 1)
                 Label(centre, "FINAL LAP", huge, Pink);
-            else if (!countdown && !p.Finished && JumpAhead(p) && Mathf.Repeat(Time.unscaledTime, 0.6f) < 0.4f)
-                Label(new Rect(0f, H * 0.30f, W, 60f * s), "BIG JUMP AHEAD", center, new Color(1f, 0.82f, 0.12f));
             else if (!countdown && WorksAhead(p) && Mathf.Repeat(Time.unscaledTime, 0.6f) < 0.4f)
                 Label(new Rect(0f, H * 0.30f, W, 60f * s), "ROAD WORKS AHEAD", center, new Color(1f, 0.78f, 0.12f));
+
+            // ---- trick keys, shown while the car is flying ----
+            if (p.Airborne && !p.Finished && p.TrickKind == Racer.Trick.None)
+                Label(new Rect(0f, H * 0.30f, W, 60f * s), "Q SPIN   ·   E BARREL ROLL   ·   C SIDE TILT", center, new Color(1f, 0.95f, 0.5f));
+
+            // ---- road signs that pop up before a tunnel or the big jump ----
+            if (!countdown && !p.Finished && !p.Airborne && world.CurrentPhase == RaceWorld.Phase.Racing)
+            {
+                bool jump = JumpAhead(p), tun = !jump && TunnelAhead(p);
+                if (jump || tun) WarningSign(W, H, jump ? "JUMP" : "TUNNEL", jump ? "HOLD TIGHT" : "LIGHTS ON");
+                else signTime = 0f;
+            }
 
             // ---- controls reminder for the first seconds ----
             if (countdown || world.RaceTime < 10f)
                 Label(new Rect(0, H - 34f * s, W, 30f * s),
-                    "W/S or MOUSE (L gas, R brake, steer to cursor)  ·  A/D steer  ·  SPACE drift  ·  SHIFT boost  ·  Q shield  ·  E item  ·  R restart  ·  G garage  ·  ESC pause",
+                    "W/S or MOUSE (L gas, R brake, steer to cursor)  ·  A/D steer  ·  SPACE drift  ·  SHIFT boost  ·  Q shield  ·  E item  ·  (in the air: Q spin · E roll · C tilt)  ·  R restart  ·  G garage  ·  ESC pause",
                     new GUIStyle(tiny) { alignment = TextAnchor.UpperCenter }, new Color(text.r, text.g, text.b, 0.75f));
 
             if (p.Finished) { Celebrate(W, H, place); Results(W, H); }
@@ -295,6 +305,111 @@ namespace DuskDrift
                 float flip = Mathf.Abs(Mathf.Sin(T * (4f + h * 4f) + i));
                 Box(new Rect(x, y, 5f * s, Mathf.Max(1f, 7f * s * flip)), cols[i % cols.Length]);
             }
+        }
+
+        float signTime;
+
+        /// <summary>A vintage marquee road sign: a glowing cream diamond board on two posts, a rim of bulbs whose lights chase round it,
+        /// the hazard's name in neon letters in red discs along the top, a starburst above and "AHEAD" in big red letters.
+        /// It pops in with a bounce; only the bulbs move, so the words stay steady and easy to read at speed.</summary>
+        void WarningSign(float W, float H, string word, string note)
+        {
+            signTime += Time.unscaledDeltaTime;
+            float pop = Mathf.Clamp01(signTime / 0.25f);
+            float k = s * 0.8f * (pop < 1f ? 1.25f * Mathf.Sin(pop * Mathf.PI * 0.5f) : 1f);
+            float bw = 560f * k, bh = 250f * k;
+            float cx = W * 0.5f, top = H * 0.115f;                 // top of the board (the discs and star sit above it)
+            var board = new Rect(cx - bw * 0.5f, top + 40f * s * 0.8f, bw, bh);
+            var gold = new Color(0.8f, 0.6f, 0.22f);
+
+            // two blue posts behind the board
+            foreach (float px in new[] { -0.17f, 0.17f })
+            {
+                Box(new Rect(cx + px * bw - 12f * k, board.center.y, 24f * k, bh * 0.5f + 52f * k), new Color(0.07f, 0.1f, 0.42f));
+                Box(new Rect(cx + px * bw - 12f * k, board.center.y, 7f * k, bh * 0.5f + 52f * k), new Color(0.2f, 0.28f, 0.7f));
+            }
+            // soft glow, then the board
+            Draw(new Rect(board.x - 50f * k, board.y - 60f * k, bw + 100f * k, bh + 120f * k), T("glow", () => HorizonArt.Glow(128, Color.white)), new Color(1f, 0.7f, 0.25f, 0.30f));
+            Draw(new Rect(board.x - bw * 0.06f, board.y - bh * 0.06f, bw * 1.12f, bh * 1.12f), T("signboard", () => HudArt.SignBoard()), Color.white);
+            var dia = new Rect(board.x, board.y, bw, bh);
+
+            // bulbs along the four rim edges (the corners are rounded, so each edge stops short of them)
+            float br = 4.8f * k;
+            int per = Mathf.Max(6, Mathf.RoundToInt(bw / (24f * k)));
+            int total = per * 4, step = Mathf.FloorToInt(signTime * 14f);
+            Vector2 L = new Vector2(dia.x + 0.02f * bw, dia.center.y), Tp = new Vector2(dia.center.x, dia.y + 0.03f * bh),
+                    Rr = new Vector2(dia.xMax - 0.02f * bw, dia.center.y), Bt = new Vector2(dia.center.x, dia.yMax - 0.03f * bh);
+            Vector2[] corners = { L, Tp, Rr, Bt };
+            for (int i = 0; i < total; i++)
+            {
+                int e = i / per; float f = 0.10f + 0.80f * ((i % per) + 0.5f) / per;
+                var p = Vector2.Lerp(corners[e], corners[(e + 1) % 4], f);
+                bool lit = ((i - step) % 3 + 3) % 3 == 0;
+                Circle(p, br + 1.2f * s, new Color(0.35f, 0.22f, 0.05f, 1f));
+                if (lit)
+                {
+                    Circle(p, br * 2.3f, new Color(1f, 0.55f, 0.1f, 0.28f));
+                    Circle(p, br, new Color(1f, 0.55f, 0.18f, 1f));
+                    Circle(p, br * 0.5f, new Color(1f, 0.93f, 0.7f, 1f));
+                }
+                else Circle(p, br, new Color(0.55f, 0.2f, 0.08f, 1f));
+            }
+
+            // starburst on top
+            var sc = new Vector2(cx, top - 34f * k);
+            float sr = 40f * k;
+            var red = new Color(1f, 0.28f, 0.1f); var yel = new Color(1f, 0.85f, 0.25f);
+            Circle(sc, sr * 0.75f, new Color(0.6f, 0.08f, 0.04f, 0.9f));
+            var oldM = GUI.matrix;
+            foreach (float ang in new[] { 0f, 45f, 90f, 135f })
+            {
+                float len = (ang % 90f == 0f ? 1f : 0.62f) * sr;
+                GUIUtility.RotateAroundPivot(ang, sc);
+                Box(new Rect(sc.x - 2.5f * k, sc.y - len, 5f * k, len * 2f), red);
+                Box(new Rect(sc.x - 1.1f * k, sc.y - len * 0.92f, 2.2f * k, len * 1.84f), yel);
+                GUI.matrix = oldM;
+            }
+            Circle(sc, 6f * k, yel);
+
+            // neon letters in red discs along the upper edges
+            int n = word.Length;
+            float pitch = Mathf.Min(78f * k, bw * 0.80f / n), dr = pitch * 0.46f;
+            var lt = new GUIStyle(center) { fontSize = Mathf.RoundToInt(dr * 1.35f), alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            for (int i = 0; i < n; i++)
+            {
+                float dx = (i - (n - 1) * 0.5f) * pitch;
+                float ey = dia.y + 0.5f * bh * (Mathf.Sqrt(dx * dx + (0.24f * bw) * (0.24f * bw)) - 0.24f * bw) / (bw * 0.5f) * 1.0f;
+                var dc = new Vector2(cx + dx, ey - dr * 0.25f + 2f * k);
+                Circle(dc, dr + 3f * k, new Color(0.45f, 0.3f, 0.08f, 1f));
+                Circle(dc, dr + 0.5f * k, new Color(1f, 0.96f, 0.85f, 1f));
+                Circle(dc, dr - 2.5f * k, new Color(0.85f, 0.14f, 0.08f, 1f));
+                Circle(dc, dr - 5.5f * k, new Color(0.62f, 0.07f, 0.05f, 1f));
+                var lr = new Rect(dc.x - dr, dc.y - dr, dr * 2f, dr * 2f);
+                lt.normal.textColor = new Color(1f, 0.6f, 0.1f, 0.6f);
+                foreach (var o in new[] { new Vector2(-1.5f, 0), new Vector2(1.5f, 0), new Vector2(0, -1.5f), new Vector2(0, 1.5f) })
+                    GUI.Label(new Rect(lr.x + o.x * k, lr.y + o.y * k, lr.width, lr.height), word.Substring(i, 1), lt);
+                lt.normal.textColor = new Color(1f, 0.93f, 0.35f, 1f);
+                GUI.Label(lr, word.Substring(i, 1), lt);
+            }
+
+            // the face: a small blue line, then big red AHEAD
+            var big = new GUIStyle(center) { fontSize = Mathf.RoundToInt(80f * k), alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            big.normal.textColor = new Color(0.92f, 0.1f, 0.08f);
+            GUI.Label(new Rect(dia.x, dia.center.y - 38f * k, bw, 90f * k), "AHEAD", big);
+            var sm = new GUIStyle(center) { fontSize = Mathf.RoundToInt(28f * k), alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+            sm.normal.textColor = new Color(0.1f, 0.2f, 0.75f);
+            GUI.Label(new Rect(dia.x, dia.center.y + 44f * k, bw, 34f * k), note, sm);
+        }
+
+        bool TunnelAhead(Racer p)
+        {
+            var tr = world.Track;
+            if (tr.Tunnel == null) return false;
+            int a = tr.SegmentAt(p.Z);
+            if (tr.IsTunnel(a)) return false;
+            for (int i = 1; i <= 70; i++)       // 70 segments = 14000 units, same lead as the jump sign
+                if (tr.TunnelStart[tr.Wrap(a + i)]) return true;
+            return false;
         }
 
         bool JumpAhead(Racer p)
