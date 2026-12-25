@@ -42,6 +42,11 @@ namespace DuskDrift
         readonly Billboard[] kit;
         readonly int[] kitIds;
         readonly Dictionary<string, int[]> carFrames = new Dictionary<string, int[]>();   // art id -> atlas id per race yaw
+        readonly Dictionary<Racer, float[]> visYaw = new Dictionary<Racer, float[]>();   // per racer: eased on-screen yaw, its velocity
+        float frameDt = 1f / 60f;
+        // The player's own car has finely spaced steering frames (every 2 degrees up to 42); beyond that it uses the ordinary sheet (outer frames only)
+        readonly Dictionary<Racer, int[]> fineFrames = new Dictionary<Racer, int[]>(), outerFrames = new Dictionary<Racer, int[]>();
+        const int FineMax = 42, FineStep = 2;
         readonly Dictionary<Racer, CarArt> racerArt = new Dictionary<Racer, CarArt>();
         CarArt[] smallArt, bigArt;
         int[] smallIds, bigIds;
@@ -82,6 +87,7 @@ namespace DuskDrift
             {
                 var art = CarArtCatalog.Resolve(r.Spec.model, r.ArtId);
                 racerArt[r] = art;
+                if (r.IsPlayer && r != world.Ghost && TryFineFrames(r, art, px)) continue;
                 if (carFrames.ContainsKey(art.Id)) continue;
                 var ids = new int[CarArtCatalog.RaceYaws.Length];
                 for (int f = 0; f < ids.Length; f++) ids[f] = Atlas.Add(CarSpriteBank.RaceFrame(art.Id, f), px, px);
@@ -123,6 +129,33 @@ namespace DuskDrift
 
         // ---------------- building ----------------
 
+        /// <summary>Loads the fine steering sheet of the player's car; false (and the ordinary frames are used) if it isn't there.</summary>
+        bool TryFineFrames(Racer r, CarArt art, int px)
+        {
+            var sheet = CarSpriteBank.Get(art.Id + "_steer");
+            int n = FineMax * 2 / FineStep + 1;
+            if (!sheet.Valid || sheet.W / px != n) return false;
+            var fine = new int[n];
+            for (int i = 0; i < n; i++) fine[i] = Atlas.Add(CarSpriteBank.Frame(sheet, i, 0, px), px, px);
+            var outer = new int[CarArtCatalog.RaceYaws.Length];
+            for (int f = 0; f < outer.Length; f++)
+                outer[f] = Mathf.Abs(CarArtCatalog.RaceYaws[f]) >= 40f ? Atlas.Add(CarSpriteBank.RaceFrame(art.Id, f), px, px) : -1;
+            fineFrames[r] = fine; outerFrames[r] = outer;
+            return true;
+        }
+
+        int FrameFor(Racer r, string artId, float yaw)
+        {
+            if (fineFrames.TryGetValue(r, out var fine))
+            {
+                float a = Mathf.DeltaAngle(0f, yaw);
+                if (Mathf.Abs(a) <= FineMax + 1f) return fine[Mathf.Clamp(Mathf.RoundToInt((a + FineMax) / FineStep), 0, fine.Length - 1)];
+                int o = outerFrames[r][CarArtCatalog.RaceFrame(yaw)];
+                return o >= 0 ? o : fine[a < 0f ? 0 : fine.Length - 1];
+            }
+            return carFrames[artId][CarArtCatalog.RaceFrame(yaw)];
+        }
+
         public void Build(float viewW, float dt)
         {
             var w = World;
@@ -130,6 +163,7 @@ namespace DuskDrift
             var v = View;
             var style = w.Theme.road;
             time += dt;
+            frameDt = Mathf.Clamp(dt, 0.0005f, 0.1f);
             v.ViewW = viewW;
 
             // Camera: trails the player sideways (and swings out in drifts), widens the lens with speed,
@@ -455,7 +489,17 @@ namespace DuskDrift
                 float wdt = CarArtCatalog.RaceMeters * bodyW / art.Width;
                 float bounce = r.BumpTime > 0f ? Mathf.Abs(Mathf.Sin(r.BumpTime * 25f)) * 90f * r.BumpTime : 0f;
                 // Steering and drifting turn the nose; a spin-out runs through every frame
-                float yaw = r.SpinTime > 0f ? r.SpinAngle : r.Lean * 22f + (r.Drifting ? r.DriftDir * 14f : 0f);
+                // The turn is eased on screen (a critically damped spring) so the nose swings in and settles out instead of stepping, and A to D flows through the middle
+                float yaw;
+                if (!visYaw.TryGetValue(r, out var vy)) { vy = new float[2]; visYaw[r] = vy; }
+                if (r.SpinTime > 0f) { yaw = r.SpinAngle; vy[0] = 0f; vy[1] = 0f; }
+                else
+                {
+                    float target = r.Lean * 22f + (r.Drifting ? r.DriftDir * 14f : 0f);
+                    vy[0] = Mathf.SmoothDamp(vy[0], target, ref vy[1], 0.12f, Mathf.Infinity, frameDt);
+                    yaw = vy[0];
+                }
+                float easedYaw = yaw;
                 // Air tricks: spin runs through every yaw frame, the barrel roll turns the sprite a full circle, the tilt leans it over and back
                 float trickRot = 0f;
                 if (r.Airborne && r.TrickKind != Racer.Trick.None)
@@ -470,7 +514,9 @@ namespace DuskDrift
                             trickRot = -r.TrickDir * 0.42f * lean; yaw += r.TrickDir * 10f * lean; break;
                     }
                 }
-                int id = carFrames[art.Id][CarArtCatalog.RaceFrame(yaw)];
+                // body roll: the car leans out of the turn a touch (the player only; far cars are cropped by the road crest)
+                if (r.IsPlayer && r.SpinTime <= 0f) trickRot += easedYaw * 0.0024f;
+                int id = FrameFor(r, art.Id, yaw);
                 Color tint = r.HitFlash > 0f ? new Color(1f, 0.75f, 0.75f) : Color.white;
                 if (ghost) tint = new Color(0.65f, 0.9f, 1f, 0.45f);
                 float z = CarZ(r.Z, r.Length);
