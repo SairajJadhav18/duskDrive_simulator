@@ -1164,10 +1164,10 @@ namespace DuskDrift
         // ---- the baked racecar sprite (same 3D model as the garage racecar, rendered from the side) ----
         /// <summary>Set to false to go back to the old block-drawn car.</summary>
         public static bool UseCarSprite = true;
-        const int CarCW = 243, CarCH = 92;            // one body cell in car.png: [finished | rusted], wheels below
+        const int CarCW = 243, CarCH = 102;           // one body cell in car.png: [finished | rusted], wheels below
         const float CarS = 0.5f;                      // world units per sprite pixel
-        const float CarGroundRow = 83f;               // the row of the tyres' soles in a cell
-        const float WheelFrontX = 173f, WheelRearX = 71f, WheelY = 68f;
+        const float CarGroundRow = 93f;               // the row of the tyres' soles in a cell
+        const float WheelFrontX = 173f, WheelRearX = 71f, WheelY = 78f;
         Texture2D carTex; bool carTried;
 
         Texture2D CarTexture()
@@ -1983,18 +1983,24 @@ namespace DuskDrift
             float yaw = Mathf.Lerp(90f, 15f * k, turn);                                      // on the road we keep seeing a little of his right side, less and less as he gets away
             float dShade = 1f - 0.88f * Smooth((0.34f - k) / 0.12f);                          // it rolls into the dark tunnel
             float S = DriveS * k;
-            px += SideDX * (1f - turn);                                                       // starts exactly where the parked car stood
+            float high = 1f - Smooth(DriveFrame(yaw) / 17f);                                  // the camera sinks from the parked car's height to road level over the first 17 frames
+            px += SideDX * high;                                                       // starts exactly where the parked car stood
             soft = true;
             float wid = (4.6f * Mathf.Sin(yaw * Mathf.Deg2Rad) + 1.8f * Mathf.Cos(yaw * Mathf.Deg2Rad)) * DrivePx * S;
             Rc(px - wid / 2f, py - 1f * k, wid, Mathf.Max(1f, 3f * k), new Color(0f, 0f, 0f, 0.28f * dShade));
             float bob = tau > 0f ? Mathf.Sin(tau * 7f) * 0.35f * k * Mathf.Exp(-tau * 0.7f) : 0f;   // one soft heave of the springs as he pulls away
-            float y = py + SideDY * k + bob;
+            float y = py + Mathf.Lerp(0f, SideDY, high) + bob;
             DriveSprite(px, y, S, yaw, dShade, Smooth((t - 32f) / 0.12f));
+            if (turn < 0.25f)
+            {   // the driver stays in the window until it swings out of sight
+                float a = 1f - Smooth(turn / 0.25f);
+                Rc(px - 1f, gy0 - 23f, 5f, 5f, A(K(0xffb594), a)); Rc(px - 2f, gy0 - 25f, 7f, 3f, A(K(0xf2e44c), a));
+            }
             if (dShade > 0.3f) RearFx(px, y, S, yaw, 0.85f, Smooth((turn - 0.6f) / 0.4f) * dShade);
             soft = false;
         }
 
-        const float SideDX = 0f, SideDY = 0f;
+        const float SideDX = 0.25f, SideDY = -5.1f;                                         // lines the side frame's wheels up with the parked car's
 
         /// <summary>
         /// Brings the car's tail to life: the lamps glow, the twin exhausts crackle with little flames and puff smoke.

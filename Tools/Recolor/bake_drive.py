@@ -1,5 +1,5 @@
 """Bakes the ending's turn-away frames of the garage racecar (red livery) for the intro.
-Renders low, near eye-level views (pitch 7) so the tail, wing, rear window and wheels read, not the roof.
+Renders low, near eye-level views (pitch 24 side-on, the same as the parked car, dropping to 7 by 45 degrees) so the tail, wing, rear window and wheels read, not the roof.
   1. git clone https://github.com/kayquer/rally-cars-low-poly-3d-models.git /tmp/carpack
   2. cp -r Tools/CarBaker /tmp/cb && cd /tmp/cb && npm install three && node render.js /tmp/carpack/models /tmp/cb/out drive_jobs.json
   3. python3 -I bake_drive.py /tmp/cb/out Assets/Resources/Intro/drive.bytes
