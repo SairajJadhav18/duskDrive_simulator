@@ -968,6 +968,71 @@ namespace DuskDrift
             return heroTex;
         }
 
+        // ---- the full-size hero (our own jointed drawing, Tools/Recolor/figure.py + bake_hero.py): one sheet at 1:1 for normal shots, one at 1:1 for the close-up ----
+        class HeroCell { public float x, y, w, h, ox, oy; }
+        class HeroSheet
+        {
+            public Texture2D tex; public float ppu;                          // sheet pixels per figure unit
+            public readonly System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<HeroCell>> sets = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<HeroCell>>();
+        }
+        HeroSheet heroHd, heroClose; bool hdTried, closeTried;
+        const float WalkTravel = 28.4f, RunTravel = 43.7f;                   // world units per full cycle: matches the drawn stride, so his feet don't skate
+        float heroSpd;
+
+        HeroSheet LoadHero(string name, float ppu)
+        {
+            var map = Resources.Load<TextAsset>("Intro/hero_map"); var ta = Resources.Load<TextAsset>("Intro/hero_" + name);
+            if (map == null || ta == null) return null;
+            var t2 = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!t2.LoadImage(ta.bytes, true)) return null;
+            t2.wrapMode = TextureWrapMode.Clamp;
+            var s = new HeroSheet { tex = t2, ppu = ppu };
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            foreach (var ln in System.Text.Encoding.ASCII.GetString(map.bytes).Split('\n'))
+            {
+                var f = ln.Trim().Split(' ');
+                if (f.Length < 8 || f[0] != name) continue;
+                if (!s.sets.TryGetValue(f[1], out var list)) s.sets[f[1]] = list = new System.Collections.Generic.List<HeroCell>();
+                list.Add(new HeroCell { x = float.Parse(f[2], inv), y = float.Parse(f[3], inv), w = float.Parse(f[4], inv), h = float.Parse(f[5], inv), ox = float.Parse(f[6], inv), oy = float.Parse(f[7], inv) });
+            }
+            return s;
+        }
+        HeroSheet HeroHd() { if (!hdTried) { hdTried = true; if (UseHeroSprite) heroHd = LoadHero("hd", 4.5f); } return heroHd; }
+        HeroSheet HeroClose() { if (!closeTried) { closeTried = true; if (UseHeroSprite) heroClose = LoadHero("close", 13.05f); } return heroClose; }
+        /// <summary>The close-up sheet is large and only the wake-up uses it, so it is let go once he is on his feet.</summary>
+        void DropClose() { if (heroClose == null) return; Destroy(heroClose.tex); heroClose = null; closeTried = false; }
+
+        /// <summary>One frame of a set, with his soles (or the sand he lies on) at (x, y). Drawn dot for dot when the sheet matches the screen, smoothly scaled when it doesn't.</summary>
+        void Cell(HeroSheet s, string set, int i, float x, float y, bool flip, float shade)
+        {
+            if (!s.sets.TryGetValue(set, out var list)) return;
+            var c = list[(i % list.Count + list.Count) % list.Count];
+            float u = HeroScale, px = u * sc * zm / s.ppu;                    // screen pixels per sheet pixel
+            float wx = flip ? x - (c.ox + c.w / s.ppu) * u : x + c.ox * u, wy = y + c.oy * u;
+            float X = ox + ((wx - zfx) * zm + zfx) * sc, Y = oy + ((wy - zfy) * zm + zfy) * sc;
+            if (zm == 1f) { X = ox + wx * sc; Y = oy + wy * sc; }
+            bool exact = Mathf.Abs(px - 1f) < 0.012f;
+            s.tex.filterMode = exact ? FilterMode.Point : FilterMode.Bilinear;
+            var r = exact ? new Rect(Mathf.Round(X), Mathf.Round(Y), c.w, c.h) : new Rect(X, Y, c.w * px, c.h * px);
+            float tw = s.tex.width, th = s.tex.height;
+            GUI.color = new Color(shade, shade, shade, texA * rcA);
+            GUI.DrawTextureWithTexCoords(r, s.tex, flip ? new Rect((c.x + c.w) / tw, 1f - (c.y + c.h) / th, -c.w / tw, c.h / th) : new Rect(c.x / tw, 1f - (c.y + c.h) / th, c.w / tw, c.h / th));
+        }
+
+        void DrawHd(HeroSheet s, string[] pose, float x, float y, bool flip, float shade, float spd)
+        {
+            if (pose == Cheer) { Cell(s, "cheer", Mathf.FloorToInt(t * 9f + holdU * 9f), x, y - Mathf.Abs(Mathf.Sin((t + holdU) * 6f)) * 4f, flip, shade); return; }
+            if (pose == Point) { Cell(s, "point", Mathf.FloorToInt(t * 2f), x, y, flip, shade); return; }
+            if (heroMoving)
+            {
+                bool run = spd > 40f; float k = heroDist * (flip ? -1f : 1f) / (run ? RunTravel : WalkTravel);
+                Cell(s, run ? "run" : "walk", Mathf.FloorToInt((k - Mathf.Floor(k)) * 12f), x, y, flip, shade); return;
+            }
+            if (pose == Work) { Cell(s, "work", Mathf.FloorToInt(t * 14f), x, y, flip, shade); return; }
+            float b = (t + 100f) % 3.4f;                                     // he blinks now and then
+            if (b < 0.12f) Cell(s, "blink", 0, x, y, flip, shade); else Cell(s, "stand", Mathf.FloorToInt((t + 100f) * 4f), x, y, flip, shade);
+        }
+
         // frames: 0 stand, 1-2 walk steps, 3-8 run, 9 point, 10-11 work, 12-13 cheer (arms up, drawn tall)
         int HeroFrame(string[] pose, float spd)
         {
@@ -984,6 +1049,8 @@ namespace DuskDrift
         /// <summary>The hero standing with his soles at (x, y). Falls back to the drawn sprite when the PNG is missing.</summary>
         void DrawMan(string[] pose, float x, float y, bool flip, float shade, float spd)
         {
+            var hd = HeroHd();
+            if (hd != null) { DrawHd(hd, pose, x, y, flip, shade, spd); return; }
             var tex = Hero();
             if (tex == null) { Man(pose, x, y, flip, shade); return; }
             var pc = pose == Cheer ? Pose() : null;
@@ -1222,7 +1289,8 @@ namespace DuskDrift
             // engine bay with the hood propped open: a dark bay over the hood, an engine inside, the hood plate hinged at the windscreen
             if (p.hood > 0.03f) DrawEngineBay(p);
             // a driver in the window
-            if (p.driver) { Rc(carX - 1, carGy - 26, 5, 5, K(0xffb594)); Rc(carX - 2, carGy - 28, 7, 3, K(0xf2e44c)); }
+            if (p.driver && HeroHd() != null) { texA = Mathf.Clamp01((t - 30.6f) / 0.2f) * Mathf.Clamp01((32.1f - t) / 0.35f); Cell(HeroHd(), "driver", (t + 100f) % 3.4f < 0.12f ? 1 : 0, carX - 1.5f, carGy - 18f, false, Mathf.Lerp(1f, 0.55f, tod / 2f)); texA = 1f; }
+            else if (p.driver) { Rc(carX - 1, carGy - 26, 5, 5, K(0xffb594)); Rc(carX - 2, carGy - 28, 7, 3, K(0xf2e44c)); }
 
             // wheels drop in one at a time
             // (the wheels hang off the body's own position, so they follow its sag and dip exactly; only the body idles)
@@ -1453,6 +1521,7 @@ namespace DuskDrift
             float real = t;
             hold = false; holdU = 0f; camPan = 0f; zm = 1f;
             if (real < Pro) { DrawWake(real); return; }
+            DropClose();
             float st = real - Pro;
             if (st >= HoldAt + Hold) st -= Hold;
             else if (st >= HoldAt)
@@ -1499,7 +1568,7 @@ namespace DuskDrift
             if (!ScenePrebaked)
             {
                 // the hi-res backdrop is baked a slice a frame behind a black screen
-                Prebake(40);
+                Prebake(40); HeroHd(); HeroClose();
                 Rc(0, 0, VW, VH, Color.black);
                 return;
             }
@@ -1518,9 +1587,12 @@ namespace DuskDrift
             Texture2D pose = Pose();
             Color hat = K(0xd9b45a), dark = K(0x241a1a);
             // soft shadow under him
-            Rc(sx - 22, gy - 1, 52, 2, new Color(0f, 0f, 0f, 0.22f));
+            float shw = Mathf.Lerp(58f, 30f, Smooth((u - 5.2f) / 1f));
+            Rc(sx + 2f - shw / 2f, gy - 1, shw, 2, new Color(0f, 0f, 0f, 0.22f));
 
-            if (pose == null || u >= 5.55f)
+            var close = HeroClose();
+            if (close != null) WakeClose(close, u, ur, sx, gy);
+            else if (pose == null || u >= 5.55f)
             {
                 DrawMan(Stand, sx, gy - Mathf.Round(Mathf.Sin(Mathf.Clamp01((u - 5.55f) / 0.35f) * Mathf.PI) * 2f), false, 1f, 0f);
             }
@@ -1575,6 +1647,43 @@ namespace DuskDrift
                 for (int i = 0; i < wakeLines.Length; i++)
                     Say(i, wakeLines[i].s, ur - wakeLines[i].t, wakeLines[i].life, ax, ay, wakeLines[i].emote);
             }
+        }
+
+        /// <summary>Asleep with his hat over his face, eyes open, props himself up, wonders where everyone is, stretches and gets up: every step has its own full-size frames.</summary>
+        void WakeClose(HeroSheet s, float u, float ur, float sx, float gy)
+        {
+            string set; int i;
+            bool look = (ur > 7.0f && ur < 8.2f) || (ur > 8.9f && ur < 9.6f);
+            if (u < 1.9f) { set = "lie"; i = Mathf.FloorToInt(ur * 2.2f); }
+            else if (u < 2.45f) { set = "lieopen"; i = u < 2.02f || (u > 2.2f && u < 2.28f) ? 0 : 1; }
+            else if (u < 3.15f) { set = "rise"; i = Mathf.Clamp((int)(Smooth((u - 2.45f) / 0.7f) * 7f), 0, 6); }
+            else if (u < 3.85f)
+            {
+                float blink = (ur + 0.6f) % 2.3f;
+                float edge = Mathf.Min(Mathf.Min(Mathf.Abs(ur - 7.0f), Mathf.Abs(ur - 8.2f)), Mathf.Min(Mathf.Abs(ur - 8.9f), Mathf.Abs(ur - 9.6f)));
+                if (look) { set = "back"; i = edge < 0.09f ? 0 : 1; }                       // he blinks as he turns his head
+                else if (blink < 0.13f || edge < 0.09f) { set = "sitblink"; i = 0; }
+                else { set = "sit"; i = Mathf.FloorToInt(ur * 2.4f); }
+            }
+            else if (u < 4.95f) { set = "stretch"; i = Mathf.Clamp((int)((u - 3.85f) / 1.1f * 8f), 0, 7); }
+            else if (u < 5.85f) { set = "getup"; i = Mathf.Clamp((int)((u - 4.95f) / 0.9f * 8f), 0, 7); }
+            else { set = "stand"; i = 0; }
+            Cell(s, set, i, sx, gy, false, 1f);
+
+            if (u < 5.4f)
+            {   // the hat lies tipped over his face, then slides off into the sand and stays there
+                float f = Smooth((u - 1.75f) / 0.5f), b = u < 1.75f ? Mathf.Sin(ur * 3.45f) * 0.25f : 0f;
+                Cell(s, "hat", 0, sx - 15.5f - 17f * f, gy - 8.6f + 8.0f * f * f - Mathf.Sin(f * Mathf.PI) * 3f + b, false, 1f);
+            }
+            if (u < 1.9f)
+                for (int j = 0; j < 3; j++)
+                {
+                    float k = (u * 0.45f + j / 3f) % 1f;
+                    float zx = sx - 10f + k * 11f, zy = gy - 20f - k * 15f, a = Mathf.Sin(k * Mathf.PI);
+                    Color zc = new Color(1f, 1f, 1f, a * 0.9f);
+                    int zs = 2 + j;
+                    Rc(zx, zy, zs, 1, zc); Rc(zx + zs - 1f, zy + 1f, 1, zs > 3 ? 2 : 1, zc); Rc(zx, zy + zs - 1f, zs, 1, zc);
+                }
         }
 
         /// <summary>A striped top: rows of red, orange and yellow.</summary>
@@ -1794,13 +1903,13 @@ namespace DuskDrift
                 float bob = walking ? (pose == Stand ? 0f : 1f) : (pose == Work && t > 16.8f && t < 19f ? (Mathf.FloorToInt(t / 0.17f) % 2) : 0f);
                 if (hold && holdU > 0.4f && holdU < Hold - 1.2f) pose = Cheer;
                 float spd = Mathf.Abs(manX - prevManX) / Mathf.Max(0.001f, Time.unscaledDeltaTime);
-                DrawMan(pose, manX - cam, gy + manYOff + (Hero() != null ? 0f : bob), flip, Mathf.Lerp(1f, 0.55f, tod / 2f), spd);
+                DrawMan(pose, manX - cam, gy + manYOff + ((HeroHd() != null || Hero() != null) ? 0f : bob), flip, Mathf.Lerp(1f, 0.55f, tod / 2f), spd);
                 DrawTools(manX - cam, gy + manYOff);
                 // an exclamation mark when he spots the glint
                 if (t > 8.5f && t < 10.8f)
                 {
                     float hop = Mathf.Abs(Mathf.Sin((t - 8.5f) * 10f)) * 3f * (t < 9.2f ? 1f : 0f);
-                    float ey = gy - (Hero() != null ? 46f : 24f); Rc(manX - cam - 1f, ey - hop, 2, 5, K(0xffd166)); Rc(manX - cam - 1f, ey + 6f - hop, 2, 2, K(0xffd166));
+                    float ey = gy - (HeroHd() != null || Hero() != null ? 56f : 24f); Rc(manX - cam - 1f, ey - hop, 2, 5, K(0xffd166)); Rc(manX - cam - 1f, ey + 6f - hop, 2, 2, K(0xffd166));
                 }
             }
 
@@ -3029,7 +3138,7 @@ namespace DuskDrift
         static readonly int[] rivalCol = { 0x06d6a0, 0x4cc9f0, 0xef476f, 0xffd166, 0xc77dff };
         static readonly int[] stepOf = { 2, 1, 3, 0, 4 };                                // which step each stands on: the best in the middle, the rest falling away to both sides
         static readonly float[] parkX = { 71f, 96f, 249f, 58f, 224f }, parkY = { 128f, 113f, 128f, 112f, 113f }, parkM = { 9.2f, 7f, 8.6f, 6.6f, 7f };      // where each car stands, and how many pixels a metre is there: well back, level with the podium, and clear of the road
-        const int RivalW = 48, RivalH = 76, RivalFrames = 6;
+        const int RivalW = 138, RivalH = 240, RivalFrames = 6; const float RivalS = 1f / 6f;      // a frame in sheet pixels, and world units per sheet pixel (1:1 at 1080p)
         Texture2D rivalTex, parkTex; bool rivalTried;
 
         static Texture2D LoadArt(string path, FilterMode mode)
@@ -3046,7 +3155,7 @@ namespace DuskDrift
         {
             if (rivalTried) return;
             rivalTried = true;
-            rivalTex = LoadArt("Intro/rivals", FilterMode.Point); parkTex = LoadArt("Intro/arena_cars", FilterMode.Trilinear);
+            rivalTex = LoadArt("Intro/rivals_hd", FilterMode.Bilinear); parkTex = LoadArt("Intro/arena_cars", FilterMode.Trilinear);
         }
 
         // letters five rows high for the small name plates (most are three dots wide), one string per letter, rows from the top
@@ -3101,7 +3210,8 @@ namespace DuskDrift
                 bool act = cyc < 1.7f || (since > 0f && since < 1.7f);
                 float a = since > 0f && since < 1.7f ? since : cyc;
                 int f = act ? (a < 0.14f || a > 1.56f ? 3 : (Mathf.FloorToInt(a / 0.2f) % 2 == 0 ? 4 : 5)) : (cyc > 3.4f && cyc < 3.53f ? 2 : (Mathf.FloorToInt(T * 1.3f + r * 0.4f) % 2));
-                Tex(rivalTex, cx - RivalW / 4f, top + 1f - RivalH / 2f + 1f, RivalW / 2f, RivalH / 2f, new Rect(f / (float)RivalFrames, 1f - (r + 1) / 5f, 1f / RivalFrames, 1f / 5f), 1f);
+                rivalTex.filterMode = Mathf.Abs(sc * RivalS - 1f) < 0.012f ? FilterMode.Point : FilterMode.Bilinear;
+                Tex(rivalTex, cx - 22f * 0.5f, top + 1f - 78f * 0.5f, RivalW * RivalS, RivalH * RivalS, new Rect(f / (float)RivalFrames, 1f - (r + 1) / 5f, 1f / RivalFrames, 1f / 5f), 1f);
             }
             Rc(x0 - 6f, PodiumY, StepW * 5f + 12f, 2, K(0x8b94b8)); Rc(x0 - 6f, PodiumY + 2f, StepW * 5f + 12f, 1, dark);
             for (int i = 0; i < 19; i++) Rc(x0 - 4f + i * 8f, PodiumY, 3, 1, A(gold, 0.55f + 0.45f * Mathf.Sin(T * 4f + i * 0.8f)));
