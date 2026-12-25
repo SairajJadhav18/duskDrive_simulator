@@ -272,9 +272,9 @@ namespace DuskDrift
         Color FogTint(int slot, float alpha = 1f)
         {
             float f = View.FogAmount(slot, World.Theme.road);
-            bool tunnel = World.Track.IsTunnel(View.SegIndex[slot]);
-            Color c = Color.Lerp(Color.white, tunnel ? World.Theme.road.tunnelFog : World.Theme.road.fog, f * 0.6f);
-            if (tunnel) { float k = 0.7f; c = new Color(c.r * k, c.g * k, c.b * k, 1f); }
+            float ta = World.Track.TunnelLight(View.SegIndex[slot]);
+            Color c = Color.Lerp(Color.white, Color.Lerp(World.Theme.road.fog, World.Theme.road.tunnelFog, ta), f * 0.6f);
+            { float k = Mathf.Lerp(1f, 0.7f, ta); c = new Color(c.r * k, c.g * k, c.b * k, 1f); }
             c.a = alpha * (1f - 0.35f * f * f);
             return c;
         }

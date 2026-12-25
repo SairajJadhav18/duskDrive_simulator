@@ -190,9 +190,9 @@ namespace DuskDrift
                 bool light = (idx / 3) % 2 == 0;
                 float fog = FogAmount(n, s);
 
-                bool tunnel = Track.IsTunnel(idx);
-                Color fogColor = tunnel ? s.tunnelFog : s.fog;
-                float lit = tunnel ? TunnelShade : 1f;
+                float ta = Track.TunnelLight(idx);          // 0 in daylight, eases to 1 inside the tunnel
+                Color fogColor = Color.Lerp(s.fog, s.tunnelFog, ta);
+                float lit = Mathf.Lerp(1f, TunnelShade, ta);
                 Color grass = Fog(Shade(light ? s.grassLight : s.grassDark, lit), fogColor, fog);
                 Color rumble = Fog(Shade(light ? s.rumbleA : s.rumbleB, lit), fogColor, fog);
                 Color road = Fog(Shade(light ? s.roadLight : s.roadDark, lit), fogColor, fog);
@@ -263,7 +263,7 @@ namespace DuskDrift
             // The portal: a stepped gatehouse of rock around the opening (three tiers, each narrower and taller)
             if (Track.TunnelStart[idx])
             {
-                float f = fog * 0.8f;
+                float f = fog * 0.35f;      // the mouth stays visible from far away and grows as you near it
                 float by = Mathf.Max(y1, Top[n]);
                 float[] half = { 3.6f, 2.9f, 2.2f }, tall = { 2.1f, 2.9f, 3.4f };
                 Color band = Fog(s.rumbleA, s.fog, f), cap = Fog(s.wallTop, s.fog, f);
@@ -286,17 +286,20 @@ namespace DuskDrift
                 }
             }
 
-            Color fogC = s.tunnelFog;
-            Color wall = Fog((idx / 3) % 2 == 0 ? s.tunnelWallA : s.tunnelWallB, fogC, fog);
-            Color ceil = Fog(s.tunnelCeil, fogC, fog);
+            float ta = Track.TunnelLight(idx);
+            Color fogC = Color.Lerp(s.fog, s.tunnelFog, ta);
+            Color outer = (idx / 3) % 2 == 0 ? s.wallLight : s.wallDark;
+            Color wall = Fog(Color.Lerp(outer, (idx / 3) % 2 == 0 ? s.tunnelWallA : s.tunnelWallB, ta), fogC, fog);
+            Color ceilBase = Color.Lerp(s.wallTop, s.tunnelCeil, ta);
+            Color ceil = Fog(ceilBase, fogC, fog);
             q.Quad(xl1, y1, xl2, b.y, xl2, b.y + h2, xl1, y1 + h1, wall);
             q.Quad(xr2, b.y, xr1, y1, xr1, y1 + h1, xr2, b.y + h2, wall);
             q.Quad(xl1, y1 + h1, xr1, y1 + h1, xr2, b.y + h2, xl2, b.y + h2, ceil);
 
             // A light strip down each wall and lamps along the ceiling, so you can read the speed
-            Color lamp = Fog(s.tunnelLamp, fogC, fog * 0.55f);
+            Color lamp = Fog(Color.Lerp(ceilBase, s.tunnelLamp, ta), fogC, fog * 0.55f);
             float sh1 = h1 * 0.34f, sh2 = h2 * 0.34f, st1 = h1 * 0.03f, st2 = h2 * 0.03f;
-            Color strip = Fog(Shade(s.tunnelLamp, 0.75f), fogC, fog * 0.7f);
+            Color strip = Fog(Color.Lerp(wall, Shade(s.tunnelLamp, 0.75f), ta), fogC, fog * 0.7f);
             q.Quad(xl1, y1 + sh1, xl2, b.y + sh2, xl2, b.y + sh2 + st2, xl1, y1 + sh1 + st1, strip);
             q.Quad(xr2, b.y + sh2, xr1, y1 + sh1, xr1, y1 + sh1 + st1, xr2, b.y + sh2 + st2, strip);
             if ((idx / 4) % 2 == 0)

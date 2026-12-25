@@ -46,6 +46,11 @@ namespace DuskDrift
         /// <summary>Per segment: the first segment of a tunnel (draws the portal).</summary>
         public bool[] TunnelStart { get; private set; }
         public bool IsTunnel(int segment) => Tunnel != null && Tunnel[segment];
+        /// <summary>Per segment: how far into the tunnel look the light has faded (0 = daylight, 1 = full tunnel). It eases in over
+        /// the first stretch inside (about 1.5 to 2 seconds at speed) and eases back out near the exit, instead of switching at the portal.</summary>
+        public float[] TunnelAmt { get; private set; }
+        public float TunnelLight(int segment) => TunnelAmt == null ? 0f : TunnelAmt[segment];
+        public const int TunnelEntryRamp = 80, TunnelExitRamp = 45;
 
         // ---- the big jump ----
         public bool HasJump { get; private set; }
@@ -215,7 +220,7 @@ namespace DuskDrift
         public void AddTunnel(int start, int length)
         {
             int n = Count;
-            if (Tunnel == null) { Tunnel = new bool[n]; TunnelStart = new bool[n]; }
+            if (Tunnel == null) { Tunnel = new bool[n]; TunnelStart = new bool[n]; TunnelAmt = new float[n]; }
             const int blend = 30;
             float level = Y[Wrap(start + length / 2)];
             for (int i = start - blend; i < start + length + blend; i++)
@@ -227,6 +232,8 @@ namespace DuskDrift
             Y[n] = Y[0];
             for (int i = start; i < start + length; i++) Tunnel[Wrap(i)] = true;
             TunnelStart[Wrap(start)] = true;
+            for (int i = start; i < start + length; i++)
+                TunnelAmt[Wrap(i)] = Mathf.Min(Smooth((i - start + 1) / (float)TunnelEntryRamp), Smooth((start + length - i) / (float)TunnelExitRamp));
         }
 
         /// <summary>
