@@ -20,10 +20,11 @@ namespace DuskDrift
         const float StageCam = 340f;     // the camera for the repair montage and the ending: he is on the left, the car in the middle, the road runs off to the right
         const float VPy = 112f;          // the horizon
         const float GateK = 0.62f;        // the size of the tournament gate once he has arrived in front of it
-        const float Trip = 11.6f;        // the long drive to the stadium, added to the story once he pulls away
+        const float Trip = 7.4f;         // the long drive to the stadium, added to the story once he pulls away
+        const float Greeting = 6.8f;     // the extra time in the arena, while the plane flies past with its welcome
         const float Hold = 9.5f;         // fireworks scene, inserted once the car is finished
         const float HoldAt = 29.9f;      // story time the story freezes at while the fireworks play
-        const float IntroLength = 45.5f + Trip + Pro + Hold;
+        const float IntroLength = 45.5f + Trip + Greeting + Pro + Hold;
         const float CarX = 490f;       // world x of the scrap car
         const float DigX = CarX - 90f;  // where he stands to dig, and to work on the car
 
@@ -152,7 +153,7 @@ namespace DuskDrift
             if (prevT < turbo && t >= turbo) GameAudio.Play(Sfx.Turbo);
             float launch = Pro + Hold + 32f + LaunchU;
             if (prevT < launch && t >= launch) GameAudio.Play(Sfx.Turbo);
-            float greet = Pro + Hold + 32f + BlimpU + 1.2f;
+            float greet = Pro + Hold + ArenaT + PlaneIn + 1.5f;
             if (prevT < greet && t >= greet) GameAudio.Play(Sfx.Coin);
             float thud = 3.0f;
             if (prevT < thud && t >= thud) GameAudio.Play(Sfx.Click);
@@ -738,7 +739,9 @@ namespace DuskDrift
                     Rc(bx, by + (up ? 0f : 1f), 2, 1, bc); Rc(bx + 2f, by + (up ? 1f : 0f), 1, 1, bc); Rc(bx + 3f, by + (up ? 0f : 1f), 2, 1, bc);
                 }
 
-            // the land goes over sky, stars, clouds and birds, so nothing floats in front of the canyon wall
+            if (hold) Fireworks(holdU);                          // far away: they go up from behind the hills and burst in the sky over them
+
+            // the land goes over sky, stars, clouds, birds and fireworks, so nothing floats in front of the canyon wall
             if (hi) Wide(hiLand);
             else { float zk = zm; zm = 1f; StoryLand(); zm = zk; }
             if (zm < 1.3f && farX == 0f) Props(camI, tod);
@@ -1483,7 +1486,7 @@ namespace DuskDrift
                 case 2: if (crowdTex == null) BuildCrowd(); break;
                 case 3: if (bowlTex == null) BuildBowl(); break;
                 case 4: if (farTex == null) BuildArena(); break;
-                case 5: if (blimpTex == null) BuildBlimp(); if (duneTex == null) BuildDune(); if (roadside == null) BuildRoadside(); break;
+                case 5: if (planeTex == null) BuildPlane(); if (clothTex == null) BuildCloth(); if (duneTex == null) BuildDune(); if (roadside == null) BuildRoadside(); break;
             }
         }
 
@@ -1579,7 +1582,7 @@ namespace DuskDrift
             for (int r = 0; r < (int)h; r++) Rc(x, y + r, w, 1, ((r / 1) % 3) == 0 ? a : (r % 3 == 1 ? b : c));
         }
 
-        /// <summary>Rockets climb from the horizon and burst into glowing, falling sparks.</summary>
+        /// <summary>Rockets climb from behind the hills and burst into glowing, falling sparks. They are far off, so small, and the land is drawn over them.</summary>
         void Fireworks(float u)
         {
             for (int i = 0; i < fwT.Length; i++)
@@ -1587,47 +1590,52 @@ namespace DuskDrift
                 float lt = u - fwT[i];
                 if (lt < 0f) continue;
                 Color c = K(fwC[i]), c2 = K(fwC2[i]);
-                if (lt < 0.7f)
+                float bx = fwX[i], by = 20f + fwY[i] * 0.87f, size = 0.42f + 0.16f * Hs(i * 5.3f);                 // some are farther than others
+                if (lt < 0.75f)
                 {
-                    float k = lt / 0.7f;
-                    for (int j = 0; j < 9; j++)
+                    float k = lt / 0.75f;
+                    for (int j = 0; j < 10; j++)
                     {
-                        float kk = Mathf.Max(0f, k - j * 0.022f);
-                        Rc(fwX[i] + Mathf.Sin(kk * 12f + i) * 1.2f, Mathf.Round(Mathf.Lerp(112f, fwY[i], Ease(kk))), 1.5f, 2, new Color(1f, 0.9f, 0.6f, 1f - j / 9f));
+                        float kk = Mathf.Max(0f, k - j * 0.02f);
+                        Rc(bx + Mathf.Sin(kk * 12f + i) * 0.7f, Mathf.Lerp(116f, by, Ease(kk)), 1f, 1.5f, new Color(1f, 0.88f, 0.55f, (1f - j / 10f) * 0.95f));
                     }
                     continue;
                 }
-                float e = lt - 0.7f;
-                if (e > 2.6f) continue;
-                float f = e / 2.6f;
-                if (e < 0.5f) Rc(0, 0, VW, 112, A(c, 0.16f * (1f - e / 0.5f)));          // the sky flashes in the burst's colour
-                if (e < 0.25f)
-                {
-                    float fk = 1f - e / 0.25f, fl = 3f + 9f * fk;                        // a bright spark with four rays
-                    Color fc = new Color(1f, 1f, 0.92f, fk);
-                    Rc(fwX[i] - fl, fwY[i], fl * 2f + 1f, 1, fc); Rc(fwX[i], fwY[i] - fl, 1, fl * 2f + 1f, fc);
-                    Rc(fwX[i] - 1f, fwY[i] - 1f, 3, 3, fc);
-                    Rc(fwX[i] - fl * 0.5f, fwY[i] - fl * 0.5f, 1, 1, fc); Rc(fwX[i] + fl * 0.5f, fwY[i] - fl * 0.5f, 1, 1, fc);
-                    Rc(fwX[i] - fl * 0.5f, fwY[i] + fl * 0.5f, 1, 1, fc); Rc(fwX[i] + fl * 0.5f, fwY[i] + fl * 0.5f, 1, 1, fc);
+                float e = lt - 0.75f;
+                if (e > 2.4f) continue;
+                float f = e / 2.4f;
+                if (e < 0.6f)
+                {   // the glow lights up the sky just above the hills
+                    float g = 1f - e / 0.6f;
+                    for (int j = 0; j < 3; j++)
+                    {
+                        float rad = (52f - j * 15f) * size;
+                        for (int q = -9; q < 9; q++) { float v = (q + 0.5f) / 9f, w = rad * Mathf.Sqrt(1f - v * v); Rc(bx - w, by + q * rad / 9f, w * 2f, rad / 9f, A(c, 0.06f * g)); }
+                    }
+                    Rc(0, 60, VW, 60, A(c, 0.05f * g));
                 }
-                int n = i % 4 == 3 ? 72 : 56;
+                if (e < 0.22f)
+                {
+                    float fk = 1f - e / 0.22f, fl = 2f + 5f * fk;                        // a bright spark with four rays
+                    Color fc = new Color(1f, 1f, 0.92f, fk);
+                    Rc(bx - fl, by, fl * 2f + 0.75f, 0.75f, fc); Rc(bx, by - fl, 0.75f, fl * 2f + 0.75f, fc); Rc(bx - 0.75f, by - 0.75f, 2.25f, 2.25f, fc);
+                }
+                int n = i % 4 == 3 ? 56 : 44;
                 for (int j = 0; j < n; j++)
                 {
-                    float ang = j * (2f * Mathf.PI / n) + Hs(i) * 2f;
+                    float ang = j * (2f * Mathf.PI / n) + Hs(i) * 2f, ca = Mathf.Cos(ang), sa = Mathf.Sin(ang);
                     bool inner = (j % 2 == 1);                                           // two rings, two colours
-                    float sp = 56f * (inner ? 0.6f : 1f) * (0.92f + 0.16f * Hs(j * 1.7f + i));
-                    float dist = sp * (1f - Mathf.Exp(-2.6f * e));
-                    float px = fwX[i] + Mathf.Cos(ang) * dist, py = fwY[i] + Mathf.Sin(ang) * dist + 16f * e * e;
+                    float sp = 56f * size * (inner ? 0.6f : 1f) * (0.92f + 0.16f * Hs(j * 1.7f + i));
+                    float fall = 8f * size * e * e;
                     float tw = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 30f + j * 1.9f);
-                    float al = Mathf.Clamp01(Mathf.Pow(1f - f, 0.9f) * 1.25f) * tw;
+                    float al = Mathf.Clamp01(Mathf.Pow(1f - f, 0.9f) * 1.6f) * tw;
                     Color cc = Color.Lerp(Color.white, inner ? c2 : c, Mathf.Clamp01(e * 3f));
-                    float sz = e < 1.2f ? 3f : 2f;
-                    Rc(Mathf.Round(px), Mathf.Round(py), sz, sz, A(cc, al));
-                    Rc(Mathf.Round(px) + 1f, Mathf.Round(py) + 1f, 1, 1, A(Color.white, al * 0.7f));          // bright core
-                    if (e > 0.15f && e < 1.8f)
+                    float dist = sp * (1f - Mathf.Exp(-2.6f * e)), sz = e < 1.2f ? 1.75f : 1.5f;
+                    Rc(bx + ca * dist - sz / 2f, by + sa * dist + fall - sz / 2f, sz, sz, A(cc, al));
+                    for (int q = 1; q <= 2 && e > 0.12f && e < 1.9f; q++)                  // a trail that fades towards the middle
                     {
-                        Rc(Mathf.Round(px - Mathf.Cos(ang) * 3f), Mathf.Round(py - Mathf.Sin(ang) * 3f + 1f), 2, 2, A(inner ? c2 : c, al * 0.5f));   // fading trail
-                        Rc(Mathf.Round(px - Mathf.Cos(ang) * 6f), Mathf.Round(py - Mathf.Sin(ang) * 6f + 2f), 1, 1, A(inner ? c2 : c, al * 0.3f));
+                        float d2 = dist - q * 1.7f;
+                        Rc(bx + ca * d2 - 0.5f, by + sa * d2 + fall * (1f - 0.12f * q) - 0.5f, 1f, 1f, A(inner ? c2 : c, al * (0.55f - 0.2f * q)));
                     }
                 }
             }
@@ -1714,7 +1722,6 @@ namespace DuskDrift
             // ---- scene ----
             DriveSetup();
             Desert(cam, tod);
-            if (hold) Fireworks(holdU);
 
             // the road and the tournament gate in the distance appear when the fireworks draw his eye
             float appear = hold ? Smooth((holdU - 1.0f) / 1.2f) : (t >= HoldAt ? 1f : 0f);
@@ -1723,8 +1730,8 @@ namespace DuskDrift
             bool driving = t >= 32f;
             float du = t - 32f;                                                       // seconds since he pulled away
             startLit = du >= LightsU ? Mathf.Clamp((int)((du - LightsU) / 0.3f) + 1, 0, 5) : 0; startGreen = du >= LaunchU - 0.1f;
-            cheer = 0.3f + 0.35f * Smooth((du - 6f) / 2.5f) + 0.35f * Smooth((du - LaunchU + 0.1f) / 0.6f);
-            bool carFirst = driving && CarGap(du) > 0.66f;                           // once he is through the opening the gate stands in front of him
+            cheer = 0.3f + 0.35f * Smooth((du - 5f) / 2f) + 0.35f * Smooth((du - LaunchU + 0.1f) / 0.6f);
+            bool carFirst = driving && CarGap(du) > 0.66f + RoadLen - camDist;                           // once he is through the opening the gate stands in front of him
             // a gentle push-in towards the horizon while he drives in: the road, the gate and the car grow about the vanishing point, the far desert stays put
             pushZ = 1f + 0.22f * Smooth((du - LaunchU) / 2.4f);
             roadA = appear;
@@ -1752,7 +1759,6 @@ namespace DuskDrift
             if (driving) { Push(); DriveDust(tod, gy0); DriveCar(tod, gy0); }     // the dust is kicked up behind the car, not over it
             if (appear > 0.01f && carFirst) GateAt(tod, gLit, appear, gy0);
             zm = 1f;
-            if (driving) Blimp(du - BlimpU);
 
             // dig dust / welding sparks / smoke / paint spray
             if (t >= 16.8f && t < 19f) { float gy = GroundY(DigX); Burst(DigX - cam + 6f, gy - 3f, 16.8f + Mathf.Floor((t - 16.8f) / 0.35f) * 0.35f, 0.35f, 7, Pal(duneNear, tod), 14f, 1f, 1f, 1f, 3f); }
@@ -1823,10 +1829,10 @@ namespace DuskDrift
             // inside the arena, then the closing title
             if (t >= ArenaT) { Arena(t - ArenaT, tod); }
             {
-                float fa = t < ArenaT ? Smooth((t - ArenaT + 0.5f) / 0.5f) : (t < ArenaT + 0.6f ? 1f - Smooth((t - ArenaT) / 0.6f) : Smooth((t - Trip - 38.7f) / 0.8f));
+                float fa = t < ArenaT ? Smooth((t - ArenaT + 0.5f) / 0.5f) : (t < ArenaT + 0.6f ? 1f - Smooth((t - ArenaT) / 0.6f) : Smooth((t - Trip - Greeting - 38.7f) / 0.8f));
                 if (fa > 0.001f) Rc(0, 0, VW, VH, new Color(0.02f, 0.01f, 0.06f, fa));
             }
-            float te = t - Trip;
+            float te = t - Trip - Greeting;
             if (te > 39.4f)
             {
                 for (int i = 0; i < 40; i++)
@@ -1846,7 +1852,7 @@ namespace DuskDrift
         // so a thing d ahead is drawn at scale k = 1 / (1 + d - camDist): 1 where the car stood, 0 at the horizon.
         const float RoadLen = 10f;        // how far the stadium lies down the road
         const float RoadHW = 72.8f;       // half the road's width, at scale 1
-        const float LightsU = 10.9f, LaunchU = 12.8f, BlimpU = 5.4f;      // seconds after he pulls away: start lights, green, the blimp sets off to meet him
+        const float LightsU = 6.8f, LaunchU = 8.6f;      // seconds after he pulls away: the start lights begin to count, and green just as he gets there
         float vpx = 250f, roadX = 150f;   // where the road meets the horizon, and its centre at scale 1
         float camDist;                    // how far the camera has followed him
 
@@ -1858,7 +1864,7 @@ namespace DuskDrift
             return RoadLen * (1f - Mathf.Pow(1f - y, 2.2f));
         }
 
-        /// <summary>How far ahead of the camera the car is: he pulls out, cruises, rolls up to the line, and on green shoots through the gate.</summary>
+        /// <summary>How far ahead of the camera the car is: he pulls out, cruises, rolls up to the line, and shoots through the gate as the lights go green.</summary>
         static float CarGap(float du)
         {
             float go = Mathf.Max(0f, du - LaunchU);
@@ -2151,11 +2157,12 @@ namespace DuskDrift
             duneTex.SetPixels32(b); duneTex.Apply();
         }
 
-        // ---------------- the blimp that greets him ----------------
+        // ---------------- the plane that greets him ----------------
 
-        const int BlimpW = 196, BlimpH = 50, BlimpUp = 4;
         const string Greet1 = "WELCOME, OUTSIDER,", Greet2 = "TO THE WORLD OF RACING";
-        Texture2D blimpTex;
+        const int PlaneW = 80, PlaneH = 50, ClothW = 156, ClothH = 38, ArtUp = 4;      // sizes in the cutscene's own pixels; the textures hold ArtUp dots for each
+        const float HitchX = 3f, HitchY = 25f;                                          // where the ropes are tied to the plane's tail
+        Texture2D planeTex, clothTex; bool planeArt;
 
         // 5x7 capitals, one string per letter, rows from the top
         static readonly System.Collections.Generic.Dictionary<char, string> font57 = new System.Collections.Generic.Dictionary<char, string>
@@ -2174,83 +2181,194 @@ namespace DuskDrift
         /// <summary>How wide a line of the pixel letters is: five dots a letter and one between them.</summary>
         static int TextW(string s) => s.Length * 6 - 1;
 
-        void BuildBlimp()
+        /// <summary>Turns a small picture, drawn from the top row down, into a texture with hard-edged dots: crisp close up, smooth while it glides.</summary>
+        static Texture2D Blow(Color32[] lo, int w, int h)
         {
-            var lo = new Color32[BlimpW * BlimpH];                                       // drawn from the top row down
-            void Put(int x, int y, Color c) { if (x >= 0 && x < BlimpW && y >= 0 && y < BlimpH) lo[y * BlimpW + x] = c; }
-            Color ink = K(0x1c1030), cream = K(0xfff1d6), shadeC = K(0xe0b8a8), dark = K(0xa8708a), redC = K(0xe8362a), goldC = K(0xffc23a), steel = K(0x5a6283);
-            const float CX = 102f, CY = 21f, RX = 92f, RY = 20f;
-            // tail fins, behind the hull
-            for (int x = 0; x < 30; x++)
-                for (int y = 0; y < 42; y++)
+            int W = w * ArtUp, H = h * ArtUp;
+            var hi = new Color32[W * H];
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) hi[(H - 1 - y) * W + x] = lo[(y / ArtUp) * w + x / ArtUp];
+            var tx = new Texture2D(W, H, TextureFormat.RGBA32, true) { filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp };
+            tx.SetPixels32(hi); tx.Apply();
+            return tx;
+        }
+
+        /// <summary>
+        /// The little plane. A picture at Resources/Intro/plane.bytes (a PNG with a clear background, 8:5, nose to the right, the tail's rope ring 4% in from the left and half-way down)
+        /// takes the place of the one drawn here, pilot and all.
+        /// </summary>
+        void BuildPlane()
+        {
+            var ta = Resources.Load<TextAsset>("Intro/plane");
+            if (ta != null)
+            {
+                var t2 = new Texture2D(2, 2, TextureFormat.RGBA32, true);
+                if (t2.LoadImage(ta.bytes)) { t2.filterMode = FilterMode.Trilinear; t2.wrapMode = TextureWrapMode.Clamp; planeTex = t2; planeArt = true; return; }
+            }
+            var lo = new Color32[PlaneW * PlaneH];
+            void Put(int x, int y, Color c) { if (x >= 0 && x < PlaneW && y >= 0 && y < PlaneH) lo[y * PlaneW + x] = c; }
+            void Ball(float cx, float cy, float rx, float ry, Color c)
+            {
+                for (int y = 0; y < PlaneH; y++) for (int x = 0; x < PlaneW; x++) { float u = (x + 0.5f - cx) / rx, v = (y + 0.5f - cy) / ry; if (u * u + v * v <= 1f) Put(x, y, c); }
+            }
+            Color ink = K(0x1c1030), red = K(0xd8242e), redHi = K(0xff5a4a), redLo = K(0x96162e), cream = K(0xfff1d6), creamLo = K(0xd9bfae);
+            Color silver = K(0xb8bfd0), silverHi = K(0xeef2fa), silverLo = K(0x7a8099), skin = K(0xf0b088), skinLo = K(0xc98460), hat = K(0x6b4630), hatHi = K(0x8f6244);
+
+            // wheels under the belly
+            foreach (int wx in new[] { 45, 59 })
+            {
+                for (int y = 36; y < 43; y++) { Put(wx, y, silverLo); Put(wx + 1, y, silver); }
+                Ball(wx + 0.5f, 44f, 3.8f, 3.8f, K(0x565071)); Ball(wx + 0.5f, 44f, 2f, 2f, silverHi);
+            }
+            // the tail fin, a rounded triangle leaning back
+            for (int y = 8; y < 26; y++)
+            {
+                float f = (y - 8) / 18f; int x0 = Mathf.RoundToInt(Mathf.Lerp(3f, 5f, f)), x1 = Mathf.RoundToInt(Mathf.Lerp(8f, 21f, f));
+                for (int x = x0; x < x1; x++) Put(x, y, x == x0 ? redHi : (x > x1 - 3 ? redLo : red));
+            }
+            // the pilot sits behind a small windscreen; the body is drawn over his lap
+            for (int y = 16; y < 24; y++) for (int x = 33; x < 44; x++) Put(x, y, hat);                          // leather jacket
+            for (int y = 15; y < 18; y++) for (int x = 32; x < 43; x++) Put(x, y, y == 15 ? K(0xffd84a) : K(0xf0a82a));   // scarf round his neck
+            Ball(38.5f, 9.5f, 6f, 6.3f, skin);
+            for (int y = 11; y < 16; y++) for (int x = 33; x < 37; x++) Put(x, y, skinLo);
+            for (int y = 2; y < 16; y++) for (int x = 31; x < 45; x++)
                 {
-                    float reach = 21f - Mathf.Max(0, x - 8) * 0.62f;
-                    if (Mathf.Abs(y - CY) <= reach && Mathf.Abs(y - CY) > 2f) Put(x, y, Mathf.Abs(y - CY) > reach - 1.2f || x == 0 ? ink : ((y / 5) & 1) == 0 ? redC : goldC);
+                    float u = (x + 0.5f - 38f) / 6.8f, v = (y + 0.5f - 9f) / 7f;
+                    if (u * u + v * v <= 1f && (y < 7 || x < 36 && y < 13)) Put(x, y, y < 4 ? hatHi : hat);                // flying cap with an ear flap
                 }
-            // the cabin hangs below, with lit windows and a little propeller
-            for (int x = 82; x < 122; x++)
-                for (int y = 38; y < 49; y++)
+            for (int x = 32; x < 45; x++) Put(x, 7, ink);                                                                   // goggles on their strap
+            for (int y = 6; y < 11; y++) for (int x = 39; x < 45; x++) Put(x, y, y == 6 || y == 10 || x == 39 || x == 44 ? ink : (x + y < 49 ? K(0xd8f4ff) : K(0x5fc0ea)));
+            Put(45, 10, skin); Put(45, 11, skin); Put(44, 11, skin); for (int x = 40; x < 44; x++) Put(x, 13, K(0x8a3a30)); Put(44, 12, K(0x8a3a30));     // nose and a grin
+            // the windscreen
+            for (int y = 12; y < 21; y++) { int x0 = 47 + (y - 12) / 3; for (int x = x0; x < x0 + 3; x++) Put(x, y, x == x0 ? silverHi : K(0x9fdcf2)); }
+            // the body: slim at the tail, fat at the front
+            for (int x = 4; x < 58; x++)
+            {
+                float hh = Mathf.Lerp(3f, 11f, Smooth((x - 2f) / 42f)), cy = 25.5f + 2.5f * Smooth(x / 50f);
+                for (int y = 0; y < PlaneH; y++)
                 {
-                    int inset = Mathf.Max(0, y - 44);
-                    if (x < 82 + inset || x >= 122 - inset) continue;
-                    bool rim = x == 82 + inset || x == 121 - inset || y == 48;
-                    Put(x, y, rim ? ink : (y >= 42 && y < 45 && (x - 84) % 6 < 4 ? goldC : steel));
-                }
-            // the hull: a fat cigar, cream with a red and gold nose and tail
-            for (int y = 0; y < 43; y++)
-                for (int x = 0; x < BlimpW; x++)
-                {
-                    float u = (x + 0.5f - CX) / RX, v = (y + 0.5f - CY) / RY;
-                    float r = Mathf.Pow(Mathf.Abs(u), 2.9f) + v * v;
-                    if (r > 1f) continue;
-                    float edge = Mathf.Pow(Mathf.Abs(u), 2.9f) + (Mathf.Abs(v) + 0.055f) * (Mathf.Abs(v) + 0.055f);
-                    float di = ((x + y) & 1) * 0.08f;
-                    Color c = v + di < 0.52f ? cream : (v + di < 0.78f ? shadeC : dark);
-                    float au = Mathf.Abs(u);
-                    if (au > 0.80f) { c = au > 0.90f ? redC : (au > 0.855f ? goldC : redC); if (v + di > 0.5f) c = Mul(c, 0.72f); c.a = 1f; }
-                    if (edge > 1f || r > 0.965f) c = ink;
+                    float v = (y + 0.5f - cy) / hh;
+                    if (Mathf.Abs(v) > 1f) continue;
+                    if (x >= 32 && x <= 46 && v < -0.62f) { if (v > -0.8f) Put(x, y, ink); continue; }                       // the cockpit's rim
+                    float di = ((x + y) & 1) * 0.12f;
+                    bool band = x >= 18 && x < 23;
+                    Color c = v + di < -0.55f ? (band ? K(0xffffff) : redHi) : (v + di < 0.45f ? (band ? cream : red) : (band ? creamLo : redLo));
                     Put(x, y, c);
                 }
-            // the greeting, one dot of the letters to a pixel of the hull
+            }
+            // the engine cowling: silver, riveted, with a dark mouth
+            for (int x = 56; x < 72; x++)
+            {
+                float hh = x < 58 ? 11.2f : 12.4f - Mathf.Pow((x - 58f) / 14f, 3f) * 2.4f, cy = 28f;
+                for (int y = 0; y < PlaneH; y++)
+                {
+                    float v = (y + 0.5f - cy) / hh;
+                    if (Mathf.Abs(v) > 1f) continue;
+                    float di = ((x + y) & 1) * 0.12f;
+                    Put(x, y, x == 56 || x == 63 ? silverLo : (v + di < -0.5f ? silverHi : (v + di < 0.4f ? silver : silverLo)));
+                }
+            }
+            for (int i = 0; i < 4; i++) { Put(59, 20 + i * 5, ink); Put(66, 20 + i * 5, ink); }
+            Ball(71f, 28f, 3.2f, 8.6f, ink); Ball(71.6f, 28f, 2.2f, 7f, K(0x3a3350)); Ball(73f, 28f, 2.6f, 2.8f, K(0xffc23a));      // and a yellow hub
+            // the near wing sweeps down towards us
+            for (int y = 28; y < 42; y++)
+            {
+                float f = (y - 28) / 13f; int x0 = Mathf.RoundToInt(Mathf.Lerp(30f, 17f, f)), x1 = Mathf.RoundToInt(Mathf.Lerp(49f, 33f, f));
+                for (int x = x0; x < x1; x++) Put(x, y, y == 28 || y == 41 || x == x0 || x == x1 - 1 ? ink : (y < 31 ? creamLo : (y >= 37 && y < 40 ? red : (x > x1 - 4 ? K(0xffffff) : cream))));
+            }
+            // the small tail wing
+            for (int y = 24; y < 29; y++) for (int x = 6 - (y - 24); x < 15 - (y - 24); x++) Put(x, y, y == 28 || y == 24 ? ink : cream);
+            // one dark line round everything
+            var outl = (Color32[])lo.Clone();
+            for (int y = 0; y < PlaneH; y++)
+                for (int x = 0; x < PlaneW; x++)
+                    if (lo[y * PlaneW + x].a == 0 && ((x > 0 && lo[y * PlaneW + x - 1].a > 0) || (x < PlaneW - 1 && lo[y * PlaneW + x + 1].a > 0) || (y > 0 && lo[(y - 1) * PlaneW + x].a > 0) || (y < PlaneH - 1 && lo[(y + 1) * PlaneW + x].a > 0)))
+                        outl[y * PlaneW + x] = ink;
+            planeTex = Blow(outl, PlaneW, PlaneH);
+        }
+
+        /// <summary>The cloth: white, a little torn at the corners, with the greeting on it in two lines.</summary>
+        void BuildCloth()
+        {
+            var lo = new Color32[ClothW * ClothH];
+            Color ink = K(0x1c1030), white = K(0xfffaf0), grey = K(0xe2d8dc), hem = K(0xc9bcc8);
+            bool In(int x, int y)
+            {
+                if (x < 0 || y < 0 || x >= ClothW || y >= ClothH) return false;
+                int r = Mathf.Min(y, ClothH - 1 - y);
+                if (r < 9 && x < (int)(Hs(y * 1.7f) * 5f) * (9 - r) / 9 + (r < 4 ? 2 : 0)) return false;                       // frayed at the loose end ...
+                if (r < 4 && ClothW - 1 - x < (int)(Hs(y * 2.9f + 4f) * 3f)) return false;                                     // ... and a little where it is tied
+                return !((x == 11 || x == 12) && y > ClothH - 5) && !(x == 7 && y < 4);
+            }
+            for (int y = 0; y < ClothH; y++)
+                for (int x = 0; x < ClothW; x++)
+                    if (In(x, y))
+                    {
+                        bool rim = !In(x - 1, y) || !In(x + 1, y) || !In(x, y - 1) || !In(x, y + 1);
+                        lo[y * ClothW + x] = rim ? ink : (y > ClothH - 5 ? hem : (x < 6 || x > ClothW - 6 || y > ClothH - 7 + (x & 1) ? grey : white));
+                    }
             void Line(string s, int y0)
             {
-                int x0 = Mathf.RoundToInt(CX - TextW(s) / 2f);
+                int x0 = (ClothW - TextW(s)) / 2;
                 for (int i = 0; i < s.Length; i++)
                 {
                     string g = font57[s[i]];
-                    for (int n = 0; n < 35; n++) if (g[n] == '#') Put(x0 + i * 6 + n % 5, y0 + n / 5, ink);
+                    for (int n = 0; n < 35; n++) if (g[n] == '#') lo[(y0 + n / 5) * ClothW + x0 + i * 6 + n % 5] = ink;
                 }
             }
-            Line(Greet1, 11); Line(Greet2, 21);
-            // blown up four times with hard edges, so it stays crisp close up and smooth from far away
-            int W = BlimpW * BlimpUp, H = BlimpH * BlimpUp;
-            var hi = new Color32[W * H];
-            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) hi[(H - 1 - y) * W + x] = lo[(y / BlimpUp) * BlimpW + x / BlimpUp];
-            blimpTex = new Texture2D(W, H, TextureFormat.RGBA32, true) { filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp };
-            blimpTex.SetPixels32(hi); blimpTex.Apply();
+            Line(Greet1, 9); Line(Greet2, 20);
+            clothTex = Blow(lo, ClothW, ClothH);
         }
 
-        /// <summary>It rises over the stadium, floats out to meet him and hangs overhead with its greeting. b = seconds since it set off.</summary>
-        void Blimp(float b)
+        const float PlaneIn = 1.0f;        // seconds after he has come into the arena
+        const float FastV = 125f, SlowV = 34f, SlowAt = 1.7f, FastAt = 7.2f, Shift = 0.9f;
+
+        /// <summary>How far the plane has flown: briskly in, slowly while the whole banner is in the picture, briskly out, with no jump in speed.</summary>
+        static float Flown(float b)
+        {
+            float Ramp(float x) => x <= 0f ? 0f : (x < 1f ? x * x * x - x * x * x * x * 0.5f : x - 0.5f);
+            return FastV * b + (FastV - SlowV) * Shift * (Ramp((b - FastAt) / Shift) - Ramp((b - SlowAt) / Shift));
+        }
+
+        /// <summary>A little plane flies past high over the track, left to right, towing its greeting behind it on two ropes. b = seconds since it set off.</summary>
+        void Plane(float b)
         {
             if (b <= 0f) return;
-            if (blimpTex == null) BuildBlimp();
-            float u = Smooth(b / 2.9f), T = b;
-            float s = Mathf.Lerp(0.1f, 1f, u * u);
-            float x = Mathf.Lerp(vpx + 34f, 160f, u) + Mathf.Sin(T * 0.7f) * 2f * u, y = Mathf.Lerp(94f, 38.5f, Smooth(b / 2.5f)) + Mathf.Sin(T * 1.1f) * 1.2f * u;
-            float lift = Smooth((b - (LaunchU - BlimpU) - 0.2f) / 2.6f);                   // it climbs away as he drives in underneath
-            y -= lift * 2f;
-            rcA = Smooth(b / 0.5f); soft = true;
-            At(1f, x, y); zm = s; zfx = x; zfy = y;
-            // a soft glow round it, so it stands out from the sky
-            for (int i = 0; i < 3; i++) Rc(x - 88f + i * 14f, y - 25f - i * 3f, 176f - i * 28f, 46f + i * 6f, new Color(1f, 0.75f, 0.6f, 0.05f));
-            Tex(blimpTex, x - 102f, y - 21f, BlimpW, BlimpH, new Rect(0f, 0f, 1f, 1f), 1f);
-            // blinking lamps on the nose and the tail, and the propeller
-            float blink = 0.5f + 0.5f * Mathf.Sin(T * 5f);
-            Rc(x + 90f, y - 1.5f, 3f, 3f, A(K(0x42ff7a), 0.4f + 0.6f * blink)); Rc(x - 102f, y - 22f, 3f, 3f, A(K(0xff3b3b), 1f - 0.6f * blink));
-            float pr = Mathf.Abs(Mathf.Sin(T * 23f)) * 5f;
-            Rc(x - 23f, y + 22f - pr, 1.4f, pr * 2f, A(K(0xe8e8f0), 0.8f));
-            soft = false; rcA = 1f; zm = 1f;
+            if (planeTex == null) BuildPlane();
+            if (clothTex == null) BuildCloth();
+            float px = Flown(b) - PlaneW, py = 1f + Mathf.Sin(b * 1.7f) * 1.1f;
+            const float Rope = 24f;
+            float hx = px + HitchX, hy = py + HitchY, cx = hx - Rope - ClothW, top = 25f - ClothH / 2f + Mathf.Sin(b * 1.7f - 0.8f) * 0.9f;
+            if (cx > VW) return;
+            soft = true;
+            // the cloth ripples: narrow strips ride a wave that runs back from the ropes and swells towards the loose end
+            const int Strip = 2;
+            float Wave(float x) { float d = ClothW - x; return Mathf.Sin(b * 5f - d * 0.062f) * (0.5f + 2.1f * d / ClothW); }
+            for (int x = 0; x < ClothW; x += Strip)
+            {
+                if (cx + x > VW || cx + x + Strip < 0f) continue;
+                float slope = Wave(x + 3f) - Wave(x - 3f);
+                Tex(clothTex, cx + x, top + Wave(x), Strip, ClothH, new Rect(x / (float)ClothW, 0f, Strip / (float)ClothW, 1f), 0.96f + 0.12f * Mathf.Clamp(slope, -1f, 0.33f));
+            }
+            // the two ropes from the cloth's corners meet, and one goes on to the tail
+            float jx = hx - 7f, jy = hy + Mathf.Sin(b * 1.7f - 0.3f) * 0.4f; Color rope = K(0xe8dcc8);
+            void Rp(float x0, float y0, float x1, float y1)
+            {
+                int n = Mathf.CeilToInt(Mathf.Max(Mathf.Abs(x1 - x0), Mathf.Abs(y1 - y0)) * 2f);
+                for (int i = 0; i <= n; i++) Rc(Mathf.Lerp(x0, x1, i / (float)n) - 0.35f, Mathf.Lerp(y0, y1, i / (float)n) - 0.35f, 0.7f, 0.7f, rope);
+            }
+            Rp(cx + ClothW - 2f, top + Wave(ClothW) + 2f, jx, jy); Rp(cx + ClothW - 2f, top + Wave(ClothW) + ClothH - 3f, jx, jy); Rp(jx, jy, hx, hy);
+            // his scarf streams out behind him
+            if (!planeArt)
+                for (int i = 0; i < 9; i++)
+                {
+                    float w = Mathf.Sin(b * 11f - i * 0.75f) * (0.3f + i * 0.24f), sx = px + 31f - i * 1.9f, sy = py + 14.5f + w - i * 0.15f;
+                    Rc(sx - 0.5f, sy - 0.8f, 2.9f, 4.4f, K(0x1c1030)); Rc(sx, sy, 2.2f, 2.8f, (i & 1) == 0 ? K(0xffd84a) : K(0xf0a82a));
+                }
+            Tex(planeTex, px, py, PlaneW, PlaneH, new Rect(0f, 0f, 1f, 1f), 1f);
+            // the propeller is a blur with a blade flickering in it
+            float pr = Mathf.Abs(Mathf.Sin(b * 31f)) * 13f;
+            Rc(px + 74.5f, py + 14f, 2f, 28f, new Color(0.9f, 0.95f, 1f, 0.28f)); Rc(px + 74.8f, py + 28f - pr, 1.4f, pr * 2f, A(K(0x6b4630), 0.8f));
+            soft = false;
         }
 
         // The turning car: 49 frames in a 7x7 grid of 256 px cells, 43 px to the metre. Yaw 90 is side-on with the nose to the right, 0 is straight on from behind.
@@ -2322,7 +2440,7 @@ namespace DuskDrift
                 float a = 1f - Smooth(turn / 0.25f);
                 Rc(px - 1f, gy0 - 23f, 5f, 5f, A(K(0xffb594), a)); Rc(px - 2f, gy0 - 25f, 7f, 3f, A(K(0xf2e44c), a));
             }
-            if (dShade > 0.3f) RearFx(px, y, S, yaw, 0.85f - 0.6f * Smooth((du - 7f) / 1.5f) * (1f - Smooth((du - LightsU) / 1f)), Smooth((turn - 0.6f) / 0.4f) * dShade);
+            if (dShade > 0.3f) RearFx(px, y, S, yaw, 0.85f, Smooth((turn - 0.6f) / 0.4f) * dShade);
             soft = false;
         }
 
@@ -2922,14 +3040,14 @@ namespace DuskDrift
                 Rc(fx, 4f, 1, 16, K(0xc4cad6));
                 for (int c = 0; c < 9; c++) Rc(fx + 1f + c, 4f + Mathf.Sin(T * 6f - c * 0.7f + i) * 1.2f * (c / 8f), 1, 6, c / 3 % 2 == 0 ? fc : Color.white);
             }
-            Rc(104f, 30f, 112f, 38f, K(0x15101f)); Rc(104f, 30f, 112f, 1, K(0xff5c8a)); Rc(104f, 67f, 112f, 1, K(0xff5c8a));
+            Rc(104f, 51f, 112f, 31f, K(0x15101f)); Rc(104f, 51f, 112f, 1, K(0xff5c8a)); Rc(104f, 81f, 112f, 1, K(0xff5c8a));      // hung low, so the plane has the air above it
             for (int c = 0; c < 27; c++)
             {
                 Color sc = Color.Lerp(K(0xff3b6b), K(0xffd166), 0.5f + 0.5f * Mathf.Sin(T * 1.6f + c * 0.3f));
-                Rc(106f + c * 4f, 32f, 3, 34, A(sc, 0.3f + 0.25f * Mathf.Sin(T * 6f + c)));
+                Rc(106f + c * 4f, 53f, 3, 27, A(sc, 0.3f + 0.25f * Mathf.Sin(T * 6f + c)));
             }
-            Txt("DUSK TOURNAMENT", 104f, 40f, 112f, 14f, capStyle, new Color(1f, 0.95f, 0.8f), 0.5f);
-            Txt("LIVE", 108f, 33f, 40f, 8f, tagStyle, new Color(1f, 0.3f, 0.3f));
+            Txt("DUSK TOURNAMENT", 104f, 60f, 112f, 14f, capStyle, new Color(1f, 0.95f, 0.8f), 0.5f);
+            Txt("LIVE", 108f, 53f, 40f, 8f, tagStyle, new Color(1f, 0.3f, 0.3f));
             Rc(146f, 84f, 28f, 12f, K(0x050308)); Rc(146f, 84f, 28f, 1, K(0xff5c8a)); Rc(145f, 84f, 1, 12f, K(0x8b94b8)); Rc(174f, 84f, 1, 12f, K(0x8b94b8));
             // side stands wrapping round: the people-wall squeezed into columns that lean in
             for (int sd = -1; sd <= 1; sd += 2)
@@ -3017,6 +3135,7 @@ namespace DuskDrift
                 Color cc = new[] { K(0xff3b6b), K(0xffd166), K(0x3fd0ff), Color.white, K(0xff8a3a) }[i % 5];
                 Rc(h2 * VW + Mathf.Sin(T * 3f + i) * 4f, cy, 2, 3, A(cc, 0.85f));
             }
+            Plane(tt - PlaneIn);                                     // in front of it all, so nothing covers the words
         }
 
         // ---------------- story cards ----------------
