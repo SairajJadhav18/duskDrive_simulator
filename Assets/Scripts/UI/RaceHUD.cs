@@ -244,6 +244,10 @@ namespace DuskDrift
             else if (!countdown && WorksAhead(p) && Mathf.Repeat(Time.unscaledTime, 0.6f) < 0.4f)
                 Label(new Rect(0f, H * 0.30f, W, 60f * s), "ROAD WORKS AHEAD", center, new Color(1f, 0.78f, 0.12f));
 
+            // ---- trick keys, shown while the car is flying ----
+            if (p.Airborne && !p.Finished && p.TrickKind == Racer.Trick.None)
+                Label(new Rect(0f, H * 0.30f, W, 60f * s), "Q SPIN   ·   E BARREL ROLL   ·   C SIDE TILT", center, new Color(1f, 0.95f, 0.5f));
+
             // ---- road signs that pop up before a tunnel or the big jump ----
             if (!countdown && !p.Finished && world.CurrentPhase == RaceWorld.Phase.Racing)
             {
@@ -255,7 +259,7 @@ namespace DuskDrift
             // ---- controls reminder for the first seconds ----
             if (countdown || world.RaceTime < 10f)
                 Label(new Rect(0, H - 34f * s, W, 30f * s),
-                    "W/S or MOUSE (L gas, R brake, steer to cursor)  ·  A/D steer  ·  SPACE drift  ·  SHIFT boost  ·  Q shield  ·  E item  ·  R restart  ·  G garage  ·  ESC pause",
+                    "W/S or MOUSE (L gas, R brake, steer to cursor)  ·  A/D steer  ·  SPACE drift  ·  SHIFT boost  ·  Q shield  ·  E item  ·  (in the air: Q spin · E roll · C tilt)  ·  R restart  ·  G garage  ·  ESC pause",
                     new GUIStyle(tiny) { alignment = TextAnchor.UpperCenter }, new Color(text.r, text.g, text.b, 0.75f));
 
             if (p.Finished) { Celebrate(W, H, place); Results(W, H); }

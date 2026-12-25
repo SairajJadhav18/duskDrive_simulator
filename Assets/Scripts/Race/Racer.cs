@@ -63,6 +63,11 @@ namespace DuskDrift
         public float WorldY;                     // absolute height while airborne
         public float VY;
         public float AirTime;
+        public enum Trick { None, Spin, Roll, Tilt }
+        public Trick TrickKind;                  // the air trick being performed (none on the ground)
+        public float TrickT;                     // 0..1 progress through it
+        public float TrickDir = 1f;              // +1 = towards the right, -1 = towards the left
+        float nextTiltDir = 1f;
         public event Action<float> Impact;   // strength 0..1, for camera shake and sound later
 
         // ---- race ----
@@ -96,6 +101,7 @@ namespace DuskDrift
             LapsDone = 0; LapStartTime = 0f; LastLapTime = -1f; BestLapTime = -1f; Finished = false; FinishTime = 0f; FinishPlace = 0;
             Style = 0; CapBonus = 1f; SpinAngle = 0f;
             Airborne = false; Air = 0f; WorldY = 0f; VY = 0f; AirTime = 0f;
+            TrickKind = Trick.None; TrickT = 0f;
             Engine.Reset();
         }
 
@@ -220,7 +226,7 @@ namespace DuskDrift
             float zBefore = Z;
             Distance += Speed * dt;
             Z = track.WrapZ(Distance);
-            StepAir(w, track, zBefore, dt, top);
+            StepAir(w, track, zBefore, dt, top, inp);
 
             // ---- shield and power-ups ----
             if (ShieldTime > 0f) ShieldTime -= dt;
@@ -237,7 +243,7 @@ namespace DuskDrift
         }
 
         /// <summary>Take off at the ramp's lip, fly, land. The ground never moves; only this car's height does.</summary>
-        void StepAir(RaceWorld w, RoadTrack track, float zBefore, float dt, float top)
+        void StepAir(RaceWorld w, RoadTrack track, float zBefore, float dt, float top, CarInputState inp)
         {
             if (!Airborne)
             {
@@ -251,6 +257,7 @@ namespace DuskDrift
                         WorldY = track.JumpLipY;
                         VY = Mathf.Min(MaxLaunch, track.JumpSlope * Speed);
                         AirTime = 0f;
+                        TrickKind = Trick.None; TrickT = 0f;
                         Drifting = false; DriftTime = 0f;
                         w.TookOff(this);
                     }
@@ -261,14 +268,51 @@ namespace DuskDrift
             VY -= Gravity * dt;
             WorldY += VY * dt;
             Air = WorldY - track.YAt(Z);
+            StepTrick(w, dt, inp);
             if (Air <= 0f && VY < 0f)
             {
+                TrickKind = Trick.None; TrickT = 0f;
                 float impact = Mathf.Clamp01(-VY / MaxLaunch);
                 Airborne = false; Air = 0f;
                 Speed *= 1f - 0.07f * impact;
                 BumpTime = Mathf.Max(BumpTime, 0.2f + 0.35f * impact);
                 w.Landed(this, impact, AirTime);
                 VY = 0f;
+            }
+        }
+
+        /// <summary>Seconds a trick takes at normal pace; it speeds up if the car would land first, so every trick ends before touchdown.</summary>
+        const float TrickSeconds = 0.8f, TrickMinAir = 0.35f, TrickMargin = 0.1f;
+
+        void StepTrick(RaceWorld w, float dt, CarInputState inp)
+        {
+            // time left until the wheels touch (flat road assumed, which is how the jump is built)
+            float g = Gravity;
+            float tLand = (VY + Mathf.Sqrt(Mathf.Max(0f, VY * VY + 2f * g * Mathf.Max(0f, Air)))) / g;
+
+            if (TrickKind == Trick.None)
+            {
+                Trick want = inp.TrickSpin ? Trick.Spin : inp.TrickRoll ? Trick.Roll : inp.TrickTilt ? Trick.Tilt : Trick.None;
+                if (want == Trick.None || tLand < TrickMinAir) return;
+                TrickKind = want; TrickT = 0f;
+                if (Mathf.Abs(inp.Steer) > 0.2f) TrickDir = Mathf.Sign(inp.Steer);
+                else { TrickDir = nextTiltDir; nextTiltDir = -nextTiltDir; }
+                return;
+            }
+            float rate = 1f / TrickSeconds;
+            float need = (1f - TrickT) / Mathf.Max(0.04f, tLand - TrickMargin);
+            TrickT += Mathf.Max(rate, need) * dt;
+            if (TrickT >= 1f)
+            {
+                TrickT = 1f;
+                if (IsPlayer)
+                    switch (TrickKind)
+                    {
+                        case Trick.Spin: w.AddStyle("SPIN", 200); break;
+                        case Trick.Roll: w.AddStyle("BARREL ROLL", 300); break;
+                        case Trick.Tilt: w.AddStyle("SIDE TILT", 150); break;
+                    }
+                TrickKind = Trick.None; TrickT = 0f;
             }
         }
 
