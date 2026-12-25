@@ -24,9 +24,12 @@ namespace DuskDrift
         const float Greeting = 6.8f;     // the extra time in the arena, while the plane flies past with its welcome
         const float Hold = 9.5f;         // fireworks scene, inserted once the car is finished
         const float HoldAt = 29.9f;      // story time the story freezes at while the fireworks play
-        const float IntroLength = 45.5f + Trip + Greeting + Pro + Hold;
-        const float CarX = 490f;       // world x of the scrap car
-        const float DigX = CarX - 90f;  // where he stands to dig, and to work on the car
+        const float DigAt = 16.7f, DigLen = 10.8f;       // he digs the car out: the story waits at DigAt while he does
+        const float PullAt = 31.7f, PullLen = 3.4f;      // the car drives off the sand onto the road: the story waits again, just before the turn
+        const float IntroLength = 45.5f + Trip + Greeting + Pro + Hold + DigLen + PullLen;
+        const float CarX = 490f;       // world x of the car once it stands on the road, where the turn begins
+        const float SpotX = CarX - 125f;  // world x of the scrap car in the sand, well clear of the road
+        const float DigX = SpotX - 90f;  // where he stands to dig, and to work on the car
 
         Mode mode = Mode.None;
         float t, prevT, openedAt;
@@ -155,23 +158,29 @@ namespace DuskDrift
                 float at = StoryToReal(sfxAt[i]);
                 if (prevT < at && t >= at) GameAudio.Play(sfxId[i]);
             }
-            float turbo = Pro + 31.0f + Hold;
+            float turbo = StoryToReal(PullAt) + 0.2f;
             if (prevT < turbo && t >= turbo) GameAudio.Play(Sfx.Turbo);
-            float launch = Pro + Hold + 32f + LaunchU;
+            float launch = StoryToReal(32f + LaunchU);
             if (prevT < launch && t >= launch) GameAudio.Play(Sfx.Turbo);
-            float greet = Pro + Hold + ArenaT + PlaneIn + 1.5f;
+            float greet = StoryToReal(ArenaT + PlaneIn + 1.5f);
             if (prevT < greet && t >= greet) GameAudio.Play(Sfx.Coin);
+            for (int i = 0; i < scoopAt.Length; i++)                         // the blade going into the sand, and the sand landing: soft and low
+            {
+                float dg = Pro + DigAt + scoopAt[i], inAt = dg + 0.19f * ScoopLen, land = dg + 1.18f * ScoopLen;
+                if (prevT < inAt && t >= inAt) GameAudio.Play(Sfx.Thud, 0.32f, 0.8f + 0.05f * (i % 3));
+                if (prevT < land && t >= land) GameAudio.Play(Sfx.Thud, 0.14f, 1.5f);
+            }
             float thud = 3.0f;
             if (prevT < thud && t >= thud) GameAudio.Play(Sfx.Click);
             for (int i = 0; i < fwT.Length; i++)
             {
-                float at = Pro + HoldAt + fwT[i] + 0.75f;
+                float at = StoryToReal(HoldAt) + fwT[i] + 0.75f;
                 if (prevT < at && t >= at) GameAudio.Play(i % 2 == 0 ? Sfx.Coin : Sfx.Item);
             }
         }
 
         /// <summary>Story time (the old 0..42 s timeline) to real intro time.</summary>
-        static float StoryToReal(float st) => Pro + st + (st > HoldAt ? Hold : 0f);
+        static float StoryToReal(float st) => Pro + st + (st > DigAt ? DigLen : 0f) + (st > HoldAt ? Hold : 0f) + (st > PullAt ? PullLen : 0f);
 
         // ---------------- drawing basics ----------------
 
@@ -868,7 +877,7 @@ namespace DuskDrift
             for (int k = k0; k < k0 + 8; k++)
             {
                 float wx = k * 52f + Hs(k * 2.3f) * 34f;
-                if (Mathf.Abs(wx - CarX) < 105f) continue;                                // keep the car's patch and the digging spot clear
+                if (Mathf.Abs(wx - CarX) < 105f || Mathf.Abs(wx - SpotX) < 150f) continue;                                // keep the car's patch and the digging spot clear
                 float x = wx - camI, gy = GroundY(wx);
                 if (x < -16 || x > VW + 16) continue;
                 int kind = (int)(Hs(k * 9.1f + 4f) * 11f);
@@ -1301,7 +1310,7 @@ namespace DuskDrift
             // engine bay with the hood propped open: a dark bay over the hood, an engine inside, the hood plate hinged at the windscreen
             if (p.hood > 0.03f) DrawEngineBay(p);
             // a driver in the window
-            if (p.driver && HeroHd() != null) { texA = Mathf.Clamp01((t - 30.6f) / 0.2f) * Mathf.Clamp01((32.1f - t) / 0.35f); Cell(HeroHd(), "driver", (t + 100f) % 3.4f < 0.12f ? 1 : 0, carX - 1.5f, carGy - 18f, false, Mathf.Lerp(1f, 0.55f, tod / 2f)); texA = 1f; }
+            if (p.driver && HeroHd() != null) { texA = Mathf.Clamp01((t - 30.6f) / 0.2f); Cell(HeroHd(), "driver", (t + 100f) % 3.4f < 0.12f ? 1 : 0, carX - 1.5f, carGy - 18f, false, Mathf.Lerp(1f, 0.55f, tod / 2f)); texA = 1f; }
             else if (p.driver) { Rc(carX - 1, carGy - 26, 5, 5, K(0xffb594)); Rc(carX - 2, carGy - 28, 7, 3, K(0xf2e44c)); }
 
             // wheels drop in one at a time
@@ -1325,7 +1334,7 @@ namespace DuskDrift
             // the car settles into the sand: a short flat pad of sand over the soles of the tyres, a soft shadow on it
             if (!flatGround)
             {
-                Color padCol = A(Pal(duneNear, tod), 1f - roadA), padLip = A(Color.Lerp(padCol, Color.white, 0.18f), 1f - roadA);
+                Color padCol = A(Pal(duneNear, tod), padA), padLip = A(Color.Lerp(padCol, Color.white, 0.18f), padA);
                 for (int x = -72; x < 72; x++)
                 {
                     float ax = Mathf.Abs(x), wx = carWorldX + x;
@@ -1340,16 +1349,177 @@ namespace DuskDrift
             // sand heaped over the buried part
             if (p.buried > 0.15f)
             {
-                Color near = Pal(duneNear, tod);
-                for (int x = -68; x < 68; x += 2)
+                SandPile(tod, -70f, 70f);
+            }
+        }
+
+        // ---------------- digging the car out ----------------
+
+        const float ScoopLen = 1.1f, RoadEdge = CarX - RoadHW;
+        // when each scoop starts, where he stands for it (from the car), and how far the edge of the sand has been dug back afterwards
+        static readonly float[] scoopAt = { 0.5f, 1.6f, 3.15f, 4.25f, 6.55f, 7.65f, 9.2f };
+        static readonly float[] scoopMan = { -90f, -90f, -62f, -62f, 88f, 88f, 62f };
+        static readonly float[] scoopEdge = { -66f, -50f, -34f, -10f, 62f, 42f, -12f };
+        float pileL = -80f, pileR = 80f;                                                    // the two edges of the sand still heaped over the car
+
+        static float Glide(float x) { x = Mathf.Clamp01(x); return x * x * x * (x * (x * 6f - 15f) + 10f); }
+        static float Bump(float x) => Mathf.Exp(-x * x / 30f);
+        static float PullMove(float u) => Glide((u - 0.3f) / (PullLen - 0.5f));
+
+        /// <summary>How high the sand lies at x (from the middle of the car): the mound, cut back from both sides at the slope that loose sand keeps.</summary>
+        float PileAt(float x)
+        {
+            float h = 34.2f * (1f - x * x / (68f * 68f));
+            return Mathf.Max(0f, Mathf.Min(h, Mathf.Min((x - pileL) * 0.9f + 1.5f, (pileR - x) * 0.9f + 1.5f)));
+        }
+
+        void SandPile(float tod, float from, float to)
+        {
+            Color near = Pal(duneNear, tod), lip = Color.Lerp(near, Color.white, 0.2f), mid = Color.Lerp(near, Color.white, 0.07f), dark = Color.Lerp(near, K(0x3a1420), 0.22f);
+            for (int x = -70; x < 70; x++)
+            {
+                if (x < from || x > to) continue;
+                float h = Mathf.Round(PileAt(x + 0.5f) * 2f) / 2f;
+                if (h < 1f) continue;
+                Rc(carX + x, carGy - h, 1, h + 2f, Color.Lerp(near, dark, 0.35f * Mathf.Clamp01(x / 60f)));
+                if (h > 5f) Rc(carX + x, carGy - h, 1, 3f, mid);
+                Rc(carX + x, carGy - h, 1, 1, lip);
+                for (int j = 0; j < 5; j++)                                                  // ripples and grit
                 {
-                    float fx = 1f - (x * x) / (68f * 68f);
-                    float h = Mathf.Round(p.buried * 38f * fx);
-                    if (h < 1f) continue;
-                    Rc(carX + x, carGy - h, 2, h + 2f, near);
-                    Rc(carX + x, carGy - h, 2, 1, Color.Lerp(near, Color.white, 0.18f));
+                    float y = 4f + j * 6.5f + 2f * Mathf.Sin(x * 0.13f + j * 1.7f);
+                    if (y < h - 3f && Hs((x >> 1) * 1.4f + j * 13f) > 0.42f) Rc(carX + x, carGy - y, 1, 0.75f, (j & 1) == 0 ? dark : mid);
                 }
             }
+        }
+
+        /// <summary>How far he has dug: the sand gives way as the blade lifts.</summary>
+        void DigEdges()
+        {
+            pileL = -80f; pileR = 80f;
+            for (int i = 0; i < 7; i++)
+            {
+                float k = Smooth(((digU - scoopAt[i]) / ScoopLen - 0.3f) / 0.32f);
+                if (k <= 0f) break;
+                if (i < 4) pileL = Mathf.Lerp(pileL, scoopEdge[i], k); else pileR = Mathf.Lerp(pileR, scoopEdge[i], k);
+            }
+        }
+
+        /// <summary>A small heap of thrown sand.</summary>
+        void Heap(float x, float gy, float w, float h, float tod, float a)
+        {
+            if (h < 0.5f || a <= 0f) return;
+            Color near = Pal(duneNear, tod);
+            for (float i = -w; i < w; i += 2f)
+            {
+                float f = 1f - i * i / (w * w), y = Mathf.Round(h * f * (0.9f + 0.1f * Mathf.Sin(i * 0.9f)) * 2f) / 2f;
+                if (y < 0.5f) continue;
+                Rc(x + i, gy - y, 2, y + 1f, A(Color.Lerp(near, K(0x3a1420), 0.06f), a)); Rc(x + i, gy - y, 2, 1, A(Color.Lerp(near, Color.white, 0.2f), a));
+            }
+        }
+
+        /// <summary>What digging leaves behind: a heap on each side and the shovel standing in the sand, gone once the days of repairs begin.</summary>
+        void Spoil(float cam, float tod)
+        {
+            int nl = 4, nr = 3; float a = 1f - Smooth((t - 19f) / 0.5f);
+            if (digging) { nl = nr = 0; for (int i = 0; i < 7; i++) if (digU > scoopAt[i] + 1.18f * ScoopLen) { if (i < 4) nl++; else nr++; } }
+            float L = SpotX - 132f, R = SpotX + 134f;
+            Heap(L - cam, GroundYf(L) + 2f, 12f + nl * 3f, nl * 2.6f, tod, a); Heap(R - cam, GroundYf(R) + 2f, 12f + nr * 3f, nr * 2.8f, tod, a);
+            if (!digging && a > 0f && HeroHd() != null) { texA = a; Cell(HeroHd(), "planted", 0, SpotX + 84f - cam, GroundYf(SpotX + 84f) + 5f, false, Mathf.Lerp(1f, 0.55f, tod / 2f)); texA = 1f; }
+        }
+
+        /// <summary>He digs the wreck out: seven scoops, first from the tail, then round at the nose. The blade goes into the sand, comes up loaded, and the sand flies over his shoulder.</summary>
+        void DigScene(float cam, float tod)
+        {
+            float shade = Mathf.Lerp(1f, 0.55f, tod / 2f), man = -90f, ph = -1f, off = 0f; bool left = digU > 5.9f, run = false; int cur = -1;
+            for (int i = 0; i < 7; i++)
+            {
+                if (digU < scoopAt[i]) { if (i > 0) { float a = scoopAt[i - 1] + ScoopLen, b = scoopAt[i], k = (digU - a) / Mathf.Max(0.01f, b - a); run = scoopMan[i] != scoopMan[i - 1]; man = Mathf.Lerp(scoopMan[i - 1], scoopMan[i], k * k * (3f - 2f * k)); } break; }
+                man = scoopMan[i]; cur = i; ph = (digU - scoopAt[i]) / ScoopLen; run = false;
+                if (ph <= 1f) break;
+            }
+            off = 5f * Smooth((man + 88f) / 20f) * Smooth((84f - man) / 20f);                 // he passes in front of the car
+            float wx = SpotX + man, x = wx - cam, y = GroundYf(wx) + off, dir = left ? -1f : 1f;
+            var hd = HeroHd(); bool scoop = ph >= 0f && ph <= 1f && !run;
+            if (hd == null) DrawMan(Work, x, y, left, shade, 0f);
+            else if (run) { if (cur == 3) left = false; float k = man * (left ? -1f : 1f) / RunTravel; Cell(hd, "digrun", Mathf.FloorToInt((k - Mathf.Floor(k)) * 12f), x, y, left, shade); }
+            else if (digU > scoopAt[6] + ScoopLen) Cell(hd, "stand", Mathf.FloorToInt(t * 4f + digU * 4f), x, y, left, shade);
+            else Cell(hd, "dig", scoop ? Mathf.Clamp((int)(ph * 20f), 0, 19) : 0, x, y, left, shade);
+            if (digU > scoopAt[6] + ScoopLen && hd != null) Cell(hd, "planted", 0, SpotX + 84f - cam, GroundYf(SpotX + 84f) + 5f, false, shade);
+
+            if (cur < 0) return;
+            Color near = Pal(duneNear, tod), pale = Color.Lerp(near, Color.white, 0.25f), deep = Color.Lerp(near, K(0x3a1420), 0.25f);
+            // the blade is under the sand while it pushes in: the slope is drawn again over its tip
+            if (scoop && ph > 0.1f && ph < 0.46f) { if (dir > 0f) SandPile(tod, man + 24f, man + 46f); else SandPile(tod, man - 46f, man - 24f); }
+            for (int q = Mathf.Max(0, cur - 1); q <= cur; q++)
+            {
+                float age = digU - scoopAt[q], d = q < 4 ? 1f : -1f, mx = SpotX + scoopMan[q] - cam, my = GroundYf(SpotX + scoopMan[q]) + (Mathf.Abs(scoopMan[q]) < 70f ? 5f : 0f);
+                // a puff where the blade goes in, grains running down the slope
+                float a1 = age - 0.17f * ScoopLen;
+                if (a1 > 0f && a1 < 0.5f)
+                    for (int i = 0; i < 9; i++) { float h = Hs(i * 3.1f + q * 7f), vx = (h - 0.65f) * 34f * d, vy = 16f + 26f * Hs(i * 5.3f + q); Rc(mx + d * 31f + vx * a1, my - 6f - vy * a1 + 70f * a1 * a1, 1.5f, 1.5f, A(i % 3 == 0 ? pale : near, 1f - a1 / 0.5f)); }
+                // grains trickling off the loaded blade
+                float a2 = age - 0.36f * ScoopLen;
+                if (a2 > 0f && a2 < 0.45f)
+                    for (int i = 0; i < 7; i++) { float b = a2 - i * 0.045f; if (b <= 0f || b > 0.3f) continue; Rc(mx + d * (26f + 7f * Hs(i + q * 3f)), my - 10f - 26f * (i / 7f) + 90f * b * b, 1f, 1.5f, A(pale, 1f - b / 0.3f)); }
+                // the throw: a clump that spreads over his shoulder and lands on the heap
+                float a3 = age - 0.69f * ScoopLen, dur = 0.49f * ScoopLen;
+                if (a3 > 0f && a3 < dur + 0.05f)
+                    for (int i = 0; i < 26; i++)
+                    {
+                        float lag = Hs(i * 2.7f + q) * 0.09f, f = Mathf.Clamp01((a3 - lag) / (dur - 0.06f)); if (f <= 0f || f >= 1f) continue;
+                        float ex = (q < 4 ? SpotX - 132f : SpotX + 134f) - cam + (Hs(i * 4.9f + q) - 0.5f) * 22f, ey = GroundYf(q < 4 ? SpotX - 132f : SpotX + 134f) - 3f;
+                        float sx = mx + d * (4f + 5f * Hs(i * 1.3f)), sy = my - 56f + 5f * Hs(i * 8.1f), sz = i % 4 == 0 ? 3f : (i % 2 == 0 ? 2f : 1.5f);
+                        Rc(Mathf.Lerp(sx, ex, f), Mathf.Lerp(sy, ey, f) - (20f + 9f * Hs(i * 6.7f)) * 4f * f * (1f - f), sz, sz, i % 5 == 0 ? pale : (i % 5 == 1 ? deep : near));
+                    }
+                float a4 = age - 1.16f * ScoopLen;
+                if (a4 > 0f && a4 < 0.45f)
+                    for (int i = 0; i < 8; i++) { float h = Hs(i * 3.3f + q * 5f) - 0.5f; Rc((q < 4 ? SpotX - 132f : SpotX + 134f) - cam + h * (18f + 50f * a4), GroundYf(SpotX) - 3f - (10f + 14f * Hs(i + q)) * a4 + 34f * a4 * a4, 2f + 3f * a4, 1.5f + 2f * a4, A(pale, 0.7f * (1f - a4 / 0.45f))); }
+            }
+        }
+
+        // ---------------- driving out of the sand onto the road ----------------
+
+        void TyreMarks(float cam, float tod, float carWx)
+        {
+            if (t < PullAt) return;
+            Color c = A(Color.Lerp(Pal(duneNear, tod), K(0x140a18), 0.4f), 0.85f);
+            for (float wx = SpotX - 40f; wx < Mathf.Min(carWx - 24f, RoadEdge - 2f); wx += 2f)
+            {
+                float y = GroundYf(wx) + 1.5f;
+                Rc(wx - cam, y, 2f, 1f, c); if ((int)(wx / 2f) % 2 == 0) Rc(wx - cam, y + 1.5f, 2f, 0.75f, c);
+            }
+        }
+
+        /// <summary>Sand thrown back off the tyres while they are on it, and the dust that hangs behind the car.</summary>
+        void PullSand(float cam, float tod)
+        {
+            Color near = Pal(duneNear, tod), pale = Color.Lerp(near, K(0xffc890), 0.35f);
+            for (int i = 0; i < 150; i++)
+            {
+                float b = 0.3f + i * 0.019f, age = pullU - b, h = Hs(i * 3.7f), h2 = Hs(i * 7.9f);
+                if (age <= 0f || age > 0.75f) continue;
+                float at = Mathf.Lerp(SpotX, CarX, PullMove(b)) + (i % 3 == 0 ? 26f : -38f);
+                if (at > RoadEdge + 26f) continue;                                          // the last of it falls off as the tyres reach the road
+                float v = Mathf.Clamp01((PullMove(b + 0.02f) - PullMove(b)) * 90f), on = at < RoadEdge ? 1f : 0.45f;
+                float gy = GroundYf(at) + 2f, y = gy - (22f + 46f * h) * v * on * age + 95f * age * age;
+                if (y > gy + 2f) continue;
+                Rc(at - cam - (14f + 52f * h2) * v * age, y, h > 0.75f ? 2.5f : 1.5f, h > 0.75f ? 2f : 1.5f, A(i % 4 == 0 ? pale : near, 1f - age / 0.75f));
+            }
+            for (int i = 0; i < 22; i++)
+            {
+                float b = 0.35f + i * 0.1f, age = pullU - b; if (age <= 0f || age > 1.1f) continue;
+                float at = Mathf.Lerp(SpotX, CarX, PullMove(b)) - 42f; if (at > RoadEdge) continue;
+                float f = age / 1.1f, sz = 4f + 13f * f;
+                Rc(at - cam - 9f * age - sz / 2f, GroundYf(at) - 9f * age - sz * 0.6f, sz, sz * 0.7f, A(pale, 0.2f * (1f - f)));
+            }
+        }
+
+        /// <summary>The first puffs from the exhaust: they stay where the car stood when it drives away.</summary>
+        void PullPuffs(float tod, float cam)
+        {
+            float keep = t; t += pullU;
+            Puffs(SpotX - 62f - cam, GroundY(SpotX) - 6f, 31.0f, 1.4f, 7, K(0xcccccc), 6f, -3f, 8f);
+            t = keep;
         }
 
         void DrawEngineBay(CarPose p)
@@ -1379,10 +1549,18 @@ namespace DuskDrift
             for (int s = 0; s < 8; s++) Rc(Mathf.Round(carX + 38f + (rx - 38f) * s / 8f), Mathf.Round(carGy - 21f + (ry + 21f) * s / 8f), 1, 1, K(0xaab0bc));
         }
 
+        Texture2D wheelTex; bool wheelTried;
         void DrawWheel(Texture2D tex, float cx, float cy, float u, float spin, int id)
         {
             if (u <= 0.001f) return;
             float drop = -Mathf.Pow(1f - Mathf.Clamp01(u), 2f) * 40f;
+            if (spin > 0.001f && !wheelTried) { wheelTried = true; wheelTex = LoadArt("Intro/wheels", FilterMode.Point); }
+            if (spin > 0.001f && wheelTex != null)                                         // rolling: spin counts whole turns
+            {
+                int f = Mathf.FloorToInt((spin - Mathf.Floor(spin)) * 16f + 0.02f) & 15;
+                Tex(wheelTex, cx - 8f, cy - 8f + drop, 16f, 16f, new Rect(f / 16f, id == 0 ? 0.5f : 0f, 1f / 16f, 0.5f), 1f);
+                return;
+            }
             int cell = (Mathf.FloorToInt(spin * 1.5f + id) & 1) * 32;
             Tex(tex, cx - 8f, cy - 8f + drop, 16f, 16f, CarUv(tex, cell, CarCH, 32, 32), 1f);
         }
@@ -1528,6 +1706,14 @@ namespace DuskDrift
         static readonly int[] fwC = { 0xff3d7a, 0xffd23a, 0x3fd0ff, 0xb070ff, 0xff8a2a, 0x4dff9a, 0xff3d7a, 0xffd23a, 0x3fd0ff, 0xff8a2a, 0xb070ff, 0x4dff9a, 0xff3d7a, 0xffd23a, 0x3fd0ff, 0xff8a2a, 0xffffff };
         static readonly int[] fwC2 = { 0xffd23a, 0xff3d7a, 0xffffff, 0x3fd0ff, 0xffe27a, 0xffffff, 0x3fd0ff, 0xff8a2a, 0xffffff, 0xffd23a, 0x4dff9a, 0xffffff, 0xffd23a, 0xff3d7a, 0xb070ff, 0xffffff, 0xffd23a };
 
+        /// <summary>A scene of its own inside the story: the story's clock stands at 'at' for 'len' seconds while the scene's clock u runs.</summary>
+        static void Wait(ref float st, float at, float len, ref bool on, ref float u)
+        {
+            if (st >= at + len) st -= len;
+            else if (st >= at) { on = true; u = st - at; st = at; }
+        }
+        bool digging, pulling; float digU, pullU, camShift, padA = 1f;
+
         void DrawIntro()
         {
             float real = t;
@@ -1536,11 +1722,10 @@ namespace DuskDrift
             DropClose();
             cardsNow = CardsOn;                                        // asked now: below, t is the story's own clock
             float st = real - Pro;
-            if (st >= HoldAt + Hold) st -= Hold;
-            else if (st >= HoldAt)
-            {
-                hold = true; holdU = st - HoldAt; st = HoldAt;
-            }
+            digging = pulling = false; digU = pullU = 0f;
+            Wait(ref st, DigAt, DigLen, ref digging, ref digU);
+            if (!digging) Wait(ref st, HoldAt, Hold, ref hold, ref holdU);
+            if (!digging && !hold) Wait(ref st, PullAt, PullLen, ref pulling, ref pullU);
             t = st;
             DrawStory();
             t = real;
@@ -1596,7 +1781,7 @@ namespace DuskDrift
             zm = z; zfx = sx - 4f; zfy = gy - 7f;
 
             hiScene = true; Desert(cam, tod); hiScene = false;
-            Car(CarX, cam, tod, new CarPose { buried = 0.9f });
+            pileL = -80f; pileR = 80f; Car(SpotX, cam, tod, new CarPose { buried = 0.9f });
 
             Texture2D pose = Pose();
             Color hat = K(0xd9b45a), dark = K(0x241a1a);
@@ -1791,18 +1976,25 @@ namespace DuskDrift
                 manX = Mathf.Lerp(98f, DigX, u); pose = WalkCycle(t * 2.4f);
                 cam = manX - 90f;
             }
-            else if (t < 19f)
+            else if (digging)
             {
-                manX = DigX; pose = Work; cam = Mathf.Lerp(DigX - 90f, StageCam, Smooth((t - 16.6f) / 1.6f));
+                manX = DigX; pose = Work; cam = Mathf.Lerp(DigX - 90f, StageCam - 125f, Smooth((digU - 0.4f) / 1.8f));
+            }
+            else if (t < 19f)
+            {   // he leaves the shovel standing in the sand, looks at what he has found, and runs back round to the tail
+                float u = Smooth((t - 17.6f) / 1.3f);
+                manX = Mathf.Lerp(SpotX + 62f, DigX - 5f, u); flip = t < 18.9f; cam = StageCam - 125f; pose = Stand;
             }
             else
             {
-                cam = StageCam; manX = DigX - 5f; pose = Work;
+                cam = StageCam - 125f; manX = DigX - 5f; pose = Work;
             }
 
             // car state through the story
             var p = new CarPose();
-            p.buried = t < 16.6f ? 0.9f : Mathf.Lerp(0.9f, 0.04f, Smooth((t - 16.8f) / 2.2f));
+            p.buried = t < DigAt || digging ? 0.9f : 0.04f;
+            if (t < DigAt) { pileL = -80f; pileR = 80f; }
+            if (digging) DigEdges();
             if (t > 19f)
             {
                 p.wheelR = Ease((t - 19.5f) / 0.9f); p.wheelF = Ease((t - 20.4f) / 0.9f);
@@ -1816,7 +2008,19 @@ namespace DuskDrift
                 if (t > 24.4f) p.paint = Mathf.Lerp(-40f, 40f, Mathf.Clamp01((t - 24.4f) / 3.6f));
                 if (t > 28.2f) p.lights = Mathf.Clamp01((t - 28.2f) * 2f);
             }
-            float carWx = CarX;
+            float carWx = SpotX;
+            // the camera: beside the wreck in the sand, half way over to the road for the fireworks, then on to the road with the car
+            camShift = hold ? Mathf.Lerp(125f, 65f, Smooth((holdU - 0.2f) / 2.2f)) : t < HoldAt ? 125f : 65f;
+            padA = hold ? 1f - Smooth((holdU - 0.8f) / 1f) : t < HoldAt ? 1f : 0f;                             // the patch of sand it was dug out of
+            if (pulling || t > PullAt)
+            {
+                float m = pulling ? PullMove(pullU) : 1f;
+                camShift = 65f * (1f - m);
+                carWx = Mathf.Lerp(SpotX, CarX, m);
+                p.spin = m * 3f;                                                     // three whole turns, so the wheels stand as they do when the turn begins
+                if (pulling) p.dip = -0.9f * (Bump(carWx - 32f - RoadEdge) + Bump(carWx + 31f - RoadEdge)) + 0.35f * Mathf.Sin(carWx * 0.55f) * (1f - Smooth((carWx - 32f - RoadEdge + 20f) / 20f)) * Mathf.Clamp01(m * 12f);      // it rocks over the sand and hops up onto the tarmac
+            }
+            if (t >= 19f) cam = StageCam - camShift;
             if (t > 30.8f) p.driver = true;
             if (t > 31.0f) p.idle = Smooth((t - 31.0f) / 0.3f) * (1f - Smooth((t - 31.8f) / 0.2f));      // once he is in and turns the key, a slow idle
             if (t >= 32f) cam = StageCam;
@@ -1825,18 +2029,18 @@ namespace DuskDrift
             float manYOff = 0f;
             if (t >= 19f && t < 30.8f)
             {
-                float[] ax = { DigX - 5f, DigX - 5f, CarX + 68f, CarX + 68f, CarX - 66f, CarX + 66f, DigX, DigX };
+                float[] ax = { DigX - 5f, DigX - 5f, SpotX + 68f, SpotX + 68f, SpotX - 66f, SpotX + 66f, SpotX + 76f, SpotX + 76f };
                 float[] at = { 19f, 21.6f, 22.4f, 24.0f, 24.4f, 28.0f, 28.8f, 30.4f };
                 manX = ax[0];
                 for (int i = 1; i < at.Length; i++) if (t >= at[i - 1] && t < at[i]) manX = Mathf.Lerp(ax[i - 1], ax[i], Smooth((t - at[i - 1]) / (at[i] - at[i - 1]) * 1.6f));
-                if (t >= at[at.Length - 1]) manX = Mathf.Lerp(DigX, CarX - 8f, Smooth((t - 30.0f) / 0.6f));
+                if (t >= at[at.Length - 1]) manX = Mathf.Lerp(SpotX + 76f, SpotX - 2f, Smooth((t - 30.0f) / 0.6f));
                 bool moving = (t >= 21.6f && t < 22.4f) || (t >= 24.0f && t < 24.4f) || (t >= 28.0f && t < 28.8f) || (t >= 30f);
                 if (moving) pose = WalkCycle(t * 2.4f); else pose = Work;
-                if (t >= 24.4f && t < 28f) { manX = CarX + p.paint * 1.65f; manYOff = 7f; }
+                if (t >= 24.4f && t < 28f) { manX = SpotX + p.paint * 1.65f; manYOff = 7f; }
                 if (t >= 28.8f) pose = Stand;
                 // walks in front of the car for the paint stage, then to the door
-                if (t >= 28f && t < 28.8f) manYOff = Mathf.Lerp(7f, 0f, Smooth((t - 28f) / 0.8f));
-                if (t >= 28.8f) flip = false;
+                if (t >= 28f) manYOff = Mathf.Lerp(7f, 4f, Smooth((t - 28f) / 0.8f));
+                flip = t > 30.0f && t < 30.6f;                                         // he watches from the nose of the car, then runs back to the door
             }
             if (t >= 30.6f) manVisible = false;
             float prevManX = lastManX; lastManX = manX;
@@ -1871,7 +2075,7 @@ namespace DuskDrift
             // glint from the car in the distance (7.6 to 11.6)
             if (t > 7.6f && t < 11.8f)
             {
-                float gx = CarX - cam, gy = GroundY(CarX) - 7f;
+                float gx = SpotX - cam, gy = GroundY(SpotX) - 7f;
                 if (gx < VW)
                 {
                     float tw = 0.5f + 0.5f * Mathf.Sin(t * 9f);
@@ -1879,37 +2083,41 @@ namespace DuskDrift
                     Rc(gx - 3, gy, 7, 1, w); Rc(gx, gy - 3, 1, 7, w); Rc(gx - 1, gy - 1, 3, 3, Color.white);
                 }
             }
+            if (t >= DigAt && t < 32f) { Spoil(cam, tod); TyreMarks(cam, tod, carWx); }
+            if (pulling) soft = true;                                                   // it glides
             if (t < 32.12f) Car(carWx, cam, tod, p);                                  // the turning sprite fades in over the parked one, so there is no cut
+            soft = false;
+            if (pulling) PullSand(cam, tod);
             if (driving) { Push(); DriveDust(tod, gy0); DriveCar(tod, gy0); }     // the dust is kicked up behind the car, not over it
             if (appear > 0.01f && carFirst) GateAt(tod, gLit, appear, gy0);
             zm = 1f;
 
             // dig dust / welding sparks / smoke / paint spray
-            if (t >= 16.8f && t < 19f) { float gy = GroundY(DigX); Burst(DigX - cam + 6f, gy - 3f, 16.8f + Mathf.Floor((t - 16.8f) / 0.35f) * 0.35f, 0.35f, 7, Pal(duneNear, tod), 14f, 1f, 1f, 1f, 3f); }
-            if (t > 20.35f && t < 20.6f) Burst(carX0(CarX - 25f, cam), GroundY(CarX) - 1f, 20.35f, 0.5f, 8, Pal(duneFar, tod), 18f, 0.5f, 1f, 2f, 11f);
-            if (t > 21.3f && t < 21.5f) Burst(carX0(CarX + 26f, cam), GroundY(CarX) - 1f, 21.3f, 0.5f, 8, Pal(duneFar, tod), 18f, 0.5f, 1f, 2f, 17f);
+            if (t > 20.35f && t < 20.6f) Burst(carX0(SpotX - 25f, cam), GroundY(SpotX) - 1f, 20.35f, 0.5f, 8, Pal(duneFar, tod), 18f, 0.5f, 1f, 2f, 11f);
+            if (t > 21.3f && t < 21.5f) Burst(carX0(SpotX + 26f, cam), GroundY(SpotX) - 1f, 21.3f, 0.5f, 8, Pal(duneFar, tod), 18f, 0.5f, 1f, 2f, 17f);
             if (t > 22.0f && t < 24.2f)
             {
-                float by = GroundY(CarX) - 28f;
-                if ((int)(t * 10f) % 3 != 0) Burst(CarX + 32f - cam, by, Mathf.Floor(t * 6f) / 6f, 0.28f, 8, K(0xffe27a), 28f, 1f, 1f, 1f, 5f);
-                Puffs(CarX + 32f - cam, by - 2f, 22.6f, 1.6f, 6, K(0x2a2530), 7f, 2f, 3f);
+                float by = GroundY(SpotX) - 28f;
+                if ((int)(t * 10f) % 3 != 0) Burst(SpotX + 32f - cam, by, Mathf.Floor(t * 6f) / 6f, 0.28f, 8, K(0xffe27a), 28f, 1f, 1f, 1f, 5f);
+                Puffs(SpotX + 32f - cam, by - 2f, 22.6f, 1.6f, 6, K(0x2a2530), 7f, 2f, 3f);
             }
             if (t >= 24.4f && t < 28.2f)
             {
-                float lx = CarX + p.paint * 1.65f - cam, by = GroundY(CarX) - 8f;
+                float lx = SpotX + p.paint * 1.65f - cam, by = GroundY(SpotX) - 8f;
                 for (int i = 0; i < 5; i++) Rc(lx + 1f + Hs(i + Mathf.Floor(t * 20f)) * 6f, by - 4f - Hs(i * 3f + Mathf.Floor(t * 20f)) * 18f, 1, 1, new Color(1f, 0.5f, 0.2f, 0.9f));
             }
             if (t > 28.2f && t < 29.2f)
             {
                 // a polish sparkle at the roof
                 float s = 1f - Mathf.Abs((t - 28.7f) / 0.5f);
-                if (s > 0f) { float sx = CarX - 4f - cam, sy = GroundY(CarX) - 42f; Rc(sx - 3, sy, 7, 1, new Color(1f, 1f, 1f, s)); Rc(sx, sy - 3, 1, 7, new Color(1f, 1f, 1f, s)); }
+                if (s > 0f) { float sx = SpotX - 4f - cam, sy = GroundY(SpotX) - 42f; Rc(sx - 3, sy, 7, 1, new Color(1f, 1f, 1f, s)); Rc(sx, sy - 3, 1, 7, new Color(1f, 1f, 1f, s)); }
             }
             // the engine starts
-            if (t > 31.0f && t < 32.4f) Puffs(CarX - 62f - cam, GroundY(CarX) - 6f, 31.0f, 1.4f, 7, K(0xcccccc), 6f, -3f, 8f);
+            if (t > 31.0f && t <= PullAt + 0.001f) PullPuffs(tod, cam);
 
 
-            if (manVisible && t < 30.6f)
+            if (digging) DigScene(cam, tod);
+            else if (manVisible && t < 30.6f)
             {
                 float gy = GroundYf(manX);
                 bool walking = Mathf.Abs(manX - prevManX) > 0.02f;
@@ -2000,7 +2208,7 @@ namespace DuskDrift
         {
             float du = t - 32f, pan = Smooth((du - 0.9f) / 3.4f);
             camDist = CamDist(du);
-            vpx = Mathf.Lerp(250f, 160f, pan); roadX = Mathf.Lerp(CarX - StageCam, 160f, pan);        // from beside the road to right behind him
+            vpx = Mathf.Lerp(250f, 160f, pan); roadX = Mathf.Lerp(CarX - StageCam + (t < 32f ? camShift : 0f), 160f, pan);        // from beside the road to right behind him
             farX = vpx - 250f;
         }
 
@@ -2563,7 +2771,8 @@ namespace DuskDrift
             if (turn < 0.25f)
             {   // the driver stays in the window until it swings out of sight
                 float a = 1f - Smooth(turn / 0.25f);
-                Rc(px - 1f, gy0 - 23f, 5f, 5f, A(K(0xffb594), a)); Rc(px - 2f, gy0 - 25f, 7f, 3f, A(K(0xf2e44c), a));
+                if (HeroHd() != null) { texA = a; Cell(HeroHd(), "driver", 0, px - 1.5f, gy0 - 15f, false, Mathf.Lerp(1f, 0.55f, tod / 2f)); texA = 1f; }
+                else { Rc(px - 1f, gy0 - 23f, 5f, 5f, A(K(0xffb594), a)); Rc(px - 2f, gy0 - 25f, 7f, 3f, A(K(0xf2e44c), a)); }
             }
             if (dShade > 0.3f) RearFx(px, y, S, yaw, 0.85f, Smooth((turn - 0.6f) / 0.4f) * dShade);
             soft = false;
@@ -2691,8 +2900,7 @@ namespace DuskDrift
         void DrawTools(float hx, float gy)
         {
             string[] ic = null; float t0 = 0f, t1 = 0f;
-            if (t >= 16.7f && t < 19.0f) { ic = toolShovel; t0 = 16.7f; t1 = 19.0f; }
-            else if (t >= 19.4f && t < 21.9f) { ic = toolLug; t0 = 19.4f; t1 = 21.9f; }
+            if (t >= 19.4f && t < 21.9f) { ic = toolLug; t0 = 19.4f; t1 = 21.9f; }
             else if (t >= 22.0f && t < 24.2f) { ic = toolSpanner; t0 = 22.0f; t1 = 24.2f; }
             else if (t >= 24.4f && t < 28.0f) { ic = toolSpray; t0 = 24.4f; t1 = 28.0f; }
             else if (t >= 28.1f && t < 28.9f) { ic = toolBulb; t0 = 28.1f; t1 = 28.9f; }
@@ -3256,7 +3464,7 @@ namespace DuskDrift
 
         // ---------------- the rivals, introduced one by one ----------------
 
-        const float CardsAt = Pro + Hold + 38.5f + Trip + Greeting;                     // once the plane has gone by, just before the arena fades
+        const float CardsAt = Pro + Hold + DigLen + PullLen + 38.5f + Trip + Greeting;                     // once the plane has gone by, just before the arena fades
         const float CardLife = 9f, CardW = 134f, CardH = 164f;
         int cardIdx; float cardU; bool cardsNow;
         GUIStyle cardName, cardTag, cardRight, cardMid, cardMidSmall, cardStory;

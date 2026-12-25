@@ -62,6 +62,12 @@ def dig(i, n=20):
     q.update(near=(-10, -5), far=(10, -5), hn=(g0[0] - s0[0], g0[1] - s0[1]), hf=(g1[0] - s1[0], g1[1] - s1[1]), handn='fist', handf='fist', mood='grit', shovel=lambda wn, wf: (p, a, q['sand']), tsway=q['sway'] * .15)
     return q
 
+def digrun(i, n=12):
+    """running with the shovel carried in both hands"""
+    q = run(i, n); b = 1.2 * math.sin(4 * math.pi * i / n)
+    q.update(lean=12, hn=(5.5, 14.5 + b * .5), hf=(13.0, 7.0 + b), en=1, ef=1, mouth='grit', shovel=lambda wn, wf: (add(wn, vec(ang(wn, wf), -11)), ang(wn, wf), 0.0)); return q
+def planted(fig, P): fig.shovel((0, -37.5), 86, 0.0)
+
 # ---- asleep, waking, sitting, stretching, getting up ----
 LIE = dict(hip=(1, -5.2), lean=-87.0, headfollow=1.0, head=4.0, near=(29.5, -4.6), far=(28.5, -6.2), fn=-76.0, ff=-70.0, hn=(14.5, -4.5), hf=(17.5, 5.0), sway=78.0, spread=.55, chest=0.0, eye=0.0, look=0.0, mouth='flat', mood='calm', tail=-60.0, tsway=0.0, fringe=0.0, en=1, ef=-1, kn=-1, kf=-1, handn='relax', handf='relax')
 SIT = dict(LIE, hip=(2, -5.4), lean=-7.0, headfollow=.4, head=4.0, near=(27.5, -4.6), far=(19, -5), fn=-74.0, ff=0.0, hn=(-8.5, 12.6), hf=(13.5, 4.0), sway=0.0, spread=1.0, eye=1.0, tail=-62.0, en=1)
@@ -109,7 +115,7 @@ def frames(sheet):
         return ([('lie', lie(i)) for i in range(4)] + [('lieopen', lieopen(i)) for i in range(2)] + [('rise', rise(i)) for i in range(7)] + [('sit', sit(i)) for i in range(4)] + [('sitblink', sit(0, eye=0.0))]
                 + [('back', back(i)) for i in range(2)] + [('stretch', stretch(i)) for i in range(8)] + [('getup', getup(i)) for i in range(8)] + [('stand', stand(0))] + [('hat', None)])
     return ([('stand', stand(i)) for i in range(6)] + [('blink', stand(0, eye=0.0))] + [('walk', walk(i)) for i in range(12)] + [('run', run(i)) for i in range(12)] + [('point', point(i)) for i in range(2)]
-            + [('work', work(i)) for i in range(8)] + [('cheer', cheer(i)) for i in range(6)] + [('dig', dig(i)) for i in range(20)] + [('driver', dict(fn=driver, e=1.0)), ('driver', dict(fn=driver, e=0.0))])
+            + [('work', work(i)) for i in range(8)] + [('cheer', cheer(i)) for i in range(6)] + [('dig', dig(i)) for i in range(20)] + [('digrun', digrun(i)) for i in range(12)] + [('planted', dict(fn=planted))] + [('driver', dict(fn=driver, e=1.0)), ('driver', dict(fn=driver, e=0.0))])
 
 BOX = (-46, -84, 52, 8)
 def trimmed(P, scale):
