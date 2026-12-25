@@ -249,7 +249,7 @@ namespace DuskDrift
                 Label(new Rect(0f, H * 0.30f, W, 60f * s), "Q SPIN   ·   E BARREL ROLL   ·   C SIDE TILT", center, new Color(1f, 0.95f, 0.5f));
 
             // ---- road signs that pop up before a tunnel or the big jump ----
-            if (!countdown && !p.Finished && world.CurrentPhase == RaceWorld.Phase.Racing)
+            if (!countdown && !p.Finished && !p.Airborne && world.CurrentPhase == RaceWorld.Phase.Racing)
             {
                 bool jump = JumpAhead(p), tun = !jump && TunnelAhead(p);
                 if (jump || tun) WarningSign(W, H, jump ? "JUMP AHEAD" : "TUNNEL AHEAD", jump ? "!" : "II", new Color(1f, 0.82f, 0.12f));
