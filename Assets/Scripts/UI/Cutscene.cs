@@ -1487,6 +1487,7 @@ namespace DuskDrift
                 case 3: if (bowlTex == null) BuildBowl(); break;
                 case 4: if (farTex == null) BuildArena(); break;
                 case 5: if (planeTex == null) BuildPlane(); if (clothTex == null) BuildCloth(); if (duneTex == null) BuildDune(); if (roadside == null) BuildRoadside(); break;
+                case 6: LoadRivals(); break;
             }
         }
 
@@ -3021,7 +3022,114 @@ namespace DuskDrift
             sideTex.SetPixels32(sb); sideTex.Apply();
         }
 
-        /// <summary>Inside the arena: tiers of spectators all round, the screens and floodlights, and the car rolling up to the start line.</summary>
+        // ---------------- the rivals ----------------
+
+        // In the order they line up in the races, best first, with the same names, tag colours and cars (GameBootstrap, ThemePalette, CarArtCatalog).
+        static readonly string[] rivalName = { "MOCHI", "STATIC", "JUNIPER", "PIXEL", "NOVA" };
+        static readonly int[] rivalCol = { 0x06d6a0, 0x4cc9f0, 0xef476f, 0xffd166, 0xc77dff };
+        static readonly int[] stepOf = { 2, 1, 3, 0, 4 };                                // which step each stands on: the best in the middle, the rest falling away to both sides
+        static readonly float[] parkX = { 56f, 91f, 264f, 62f, 230f }, parkY = { 142f, 122f, 142f, 107f, 121f }, parkM = { 14.5f, 11.3f, 13f, 9.2f, 11.3f };      // where each car stands, and how many pixels a metre is there
+        const int RivalW = 48, RivalH = 76, RivalFrames = 6;
+        Texture2D rivalTex, parkTex; bool rivalTried;
+
+        static Texture2D LoadArt(string path, FilterMode mode)
+        {
+            var ta = Resources.Load<TextAsset>(path);
+            if (ta == null) return null;
+            var t2 = new Texture2D(2, 2, TextureFormat.RGBA32, mode != FilterMode.Point);
+            if (!t2.LoadImage(ta.bytes)) return null;
+            t2.filterMode = mode; t2.wrapMode = TextureWrapMode.Clamp;
+            return t2;
+        }
+
+        void LoadRivals()
+        {
+            if (rivalTried) return;
+            rivalTried = true;
+            rivalTex = LoadArt("Intro/rivals", FilterMode.Point); parkTex = LoadArt("Intro/arena_cars", FilterMode.Trilinear);
+        }
+
+        // letters five rows high for the small name plates (most are three dots wide), one string per letter, rows from the top
+        static readonly System.Collections.Generic.Dictionary<char, string> font35 = new System.Collections.Generic.Dictionary<char, string>
+        {
+            { 'A', ".#.#.#####.##.#" }, { 'C', ".###..#..#...##" }, { 'E', "####..##.#..###" }, { 'H', "#.##.#####.##.#" }, { 'I', "#####" }, { 'J', "..#..#..##.#.#." },
+            { 'L', "#..#..#..#..###" }, { 'M', "#...###.###.#.##...##...#" }, { 'N', "#..###.##.###..##..#" }, { 'O', "####.##.##.####" }, { 'P', "##.#.###.#..#.." }, { 'R', "##.#.###.#.##.#" },
+            { 'S', ".###...#...###." }, { 'T', "###.#..#..#..#." }, { 'U', "#.##.##.##.####" }, { 'V', "#.##.##.##.#.#." }, { 'X', "#.##.#.#.#.##.#" },
+            { '1', ".#.##..#..#.###" }, { '2', "##...#.#.#..###" }, { '3', "##...#.#...###." }, { '4', "#.##.####..#..#" }, { '5', "####..##...###." }
+        };
+
+        void Small(string s, float cx, float y, Color c)
+        {
+            int w = -1;
+            foreach (char ch in s) w += font35[ch].Length / 5 + 1;
+            float x = Mathf.Round(cx - w / 2f);
+            foreach (char ch in s)
+            {
+                string g = font35[ch]; int gw = g.Length / 5;
+                for (int n = 0; n < g.Length; n++) if (g[n] == '#') Rc(x + n % gw, y + n / gw, 1, 1, c);
+                x += gw + 1;
+            }
+        }
+
+        const float StepW = 28f, PodiumY = 105f;
+
+        /// <summary>The five rivals, already there: they stand on a stepped podium at the head of the track and each has a little habit of their own. tt = seconds since he drove in.</summary>
+        void Podium(float tt)
+        {
+            LoadRivals();
+            float T = Time.unscaledTime;
+            float x0 = VW / 2f - StepW * 2.5f;
+            Color dark = K(0x15101f), steel = K(0x3a3d5a), steelHi = K(0x8b94b8), gold = K(0xffd166);
+            // a dark drape hides the crowd behind them, so they stand out
+            Rc(x0 - 6f, 47f, StepW * 5f + 12f, PodiumY - 47f, A(K(0x130b22), 0.86f));
+            Rc(x0 - 6f, 47f, 1, PodiumY - 47f, K(0x5a6283)); Rc(x0 + StepW * 5f + 5f, 47f, 1, PodiumY - 47f, K(0x5a6283));
+            for (int r = 0; r < 5; r++)
+            {
+                int s = stepOf[r]; float cx = x0 + (s + 0.5f) * StepW, top = 84f + 4f * Mathf.Abs(s - 2);
+                Color col = K(rivalCol[r]);
+                for (int j = 0; j < 9; j++) Rc(cx - 5f - j * 0.9f, 48f + j * (top - 48f) / 9f, 10f + j * 1.8f, (top - 48f) / 9f, A(Color.Lerp(col, Color.white, 0.5f), 0.075f));      // a spotlight on each
+                // the step: a lit top in the driver's colour, a panel with the place and the name
+                Rc(cx - StepW / 2f, top, StepW, PodiumY - top, steel); Rc(cx - StepW / 2f, top, 1, PodiumY - top, steelHi); Rc(cx + StepW / 2f - 1f, top, 1, PodiumY - top, dark);
+                Rc(cx - StepW / 2f, top, StepW, 1, Color.Lerp(col, Color.white, 0.45f)); Rc(cx - StepW / 2f, top + 1f, StepW, 1, col);
+                Rc(cx - StepW / 2f + 1f, PodiumY - 7f, StepW - 2f, 7, dark);
+                Small(rivalName[r], cx, PodiumY - 6f, col);
+                float ny = (top + 2f + PodiumY - 7f) / 2f - 2.5f;
+                if (r < 3) Small((r + 1).ToString(), cx, Mathf.Round(ny), r == 0 ? gold : Color.white);
+                if (rivalTex == null) continue;
+                // breathing, a blink now and then, and every few seconds a move of their own; they all do it as he rolls in
+                float cyc = (T * 0.9f + r * 1.37f) % 5.2f, since = tt - 1.3f - r * 0.18f;
+                bool act = cyc < 1.7f || (since > 0f && since < 1.7f);
+                float a = since > 0f && since < 1.7f ? since : cyc;
+                int f = act ? (a < 0.14f || a > 1.56f ? 3 : (Mathf.FloorToInt(a / 0.2f) % 2 == 0 ? 4 : 5)) : (cyc > 3.4f && cyc < 3.53f ? 2 : (Mathf.FloorToInt(T * 1.3f + r * 0.4f) % 2));
+                Tex(rivalTex, cx - RivalW / 4f, top + 1f - RivalH / 2f + 1f, RivalW / 2f, RivalH / 2f, new Rect(f / (float)RivalFrames, 1f - (r + 1) / 5f, 1f / RivalFrames, 1f / 5f), 1f);
+            }
+            Rc(x0 - 6f, PodiumY, StepW * 5f + 12f, 2, K(0x8b94b8)); Rc(x0 - 6f, PodiumY + 2f, StepW * 5f + 12f, 1, dark);
+            for (int i = 0; i < 19; i++) Rc(x0 - 4f + i * 8f, PodiumY, 3, 1, A(gold, 0.55f + 0.45f * Mathf.Sin(T * 4f + i * 0.8f)));
+        }
+
+        /// <summary>Their cars, parked on lit bays on both sides of the track with their noses towards him.</summary>
+        void ParkedRivals(float tt)
+        {
+            LoadRivals();
+            if (parkTex == null) return;
+            float T = Time.unscaledTime;
+            int[] order = { 3, 1, 4, 0, 2 };                                              // from the back to the front
+            foreach (int r in order)
+            {
+                float m = parkM[r], x = parkX[r], y = parkY[r], w = m * 5.1f, h = m * 1.4f;
+                Color col = K(rivalCol[r]);
+                for (int j = 0; j < (int)h; j++)                                          // the bay: a lighter patch of floor, narrower at the back, framed in the driver's colour
+                {
+                    float f = j / h, hw = w / 2f * (0.86f + 0.14f * f);
+                    Rc(x - hw, y - h * 0.62f + j, hw * 2f, 1, K(0x6e6590)); Rc(x - hw, y - h * 0.62f + j, 1, 1, col); Rc(x + hw - 1f, y - h * 0.62f + j, 1, 1, col);
+                }
+                Rc(x - w / 2f, y + h * 0.38f, w, 1, A(col, 0.7f + 0.3f * Mathf.Sin(T * 3f + r)));
+                float S = m / 70f;
+                Tex(parkTex, x - 224f * S, y - 358.4f * S, 448f * S, 448f * S, new Rect(r / 5f, 0f, 1f / 5f, 1f), 1f);
+            }
+        }
+
+        /// <summary>Inside the arena: tiers of spectators all round, floodlights, his five rivals on the podium with their cars, and the car rolling up to the start line.</summary>
         void Arena(float tt, float tod)
         {
             if (farTex == null) BuildArena();
@@ -3029,7 +3137,7 @@ namespace DuskDrift
             const float VY = 96f;                                           // where the track meets the far stand
             Rc(0, 0, VW, VH, K(0x0c0818));
             for (int i = 0; i < 8; i++) Rc(0, i * 3f, VW, 3, new Color(0.35f, 0.12f, 0.35f, 0.12f * (1f - i / 8f)));
-            // far stand with a roof rim, flags, a tunnel and the big screen
+            // far stand with a roof rim and flags
             Tex(farTex, 0f, 26f, 320f, 72f, new Rect(0f, 0f, 1f, 1f), 1f);
             for (int i = 0; i < 6; i++) { float rip = 0.5f + 0.5f * Mathf.Sin(T * 5.5f - i * 0.9f); Rc(0, 26f + i * 12f, VW, 10, new Color(1f, 0.9f, 0.7f, 0.06f * rip)); }
             Rc(0, 20f, VW, 6, K(0x2b2d44)); Rc(0, 20f, VW, 1, K(0x8b94b8));
@@ -3040,15 +3148,6 @@ namespace DuskDrift
                 Rc(fx, 4f, 1, 16, K(0xc4cad6));
                 for (int c = 0; c < 9; c++) Rc(fx + 1f + c, 4f + Mathf.Sin(T * 6f - c * 0.7f + i) * 1.2f * (c / 8f), 1, 6, c / 3 % 2 == 0 ? fc : Color.white);
             }
-            Rc(104f, 51f, 112f, 31f, K(0x15101f)); Rc(104f, 51f, 112f, 1, K(0xff5c8a)); Rc(104f, 81f, 112f, 1, K(0xff5c8a));      // hung low, so the plane has the air above it
-            for (int c = 0; c < 27; c++)
-            {
-                Color sc = Color.Lerp(K(0xff3b6b), K(0xffd166), 0.5f + 0.5f * Mathf.Sin(T * 1.6f + c * 0.3f));
-                Rc(106f + c * 4f, 53f, 3, 27, A(sc, 0.3f + 0.25f * Mathf.Sin(T * 6f + c)));
-            }
-            Txt("DUSK TOURNAMENT", 104f, 60f, 112f, 14f, capStyle, new Color(1f, 0.95f, 0.8f), 0.5f);
-            Txt("LIVE", 108f, 53f, 40f, 8f, tagStyle, new Color(1f, 0.3f, 0.3f));
-            Rc(146f, 84f, 28f, 12f, K(0x050308)); Rc(146f, 84f, 28f, 1, K(0xff5c8a)); Rc(145f, 84f, 1, 12f, K(0x8b94b8)); Rc(174f, 84f, 1, 12f, K(0x8b94b8));
             // side stands wrapping round: the people-wall squeezed into columns that lean in
             for (int sd = -1; sd <= 1; sd += 2)
                 for (int c = 0; c < 29; c++)
@@ -3096,6 +3195,8 @@ namespace DuskDrift
                 int row = (sy - 1) / 6;
                 for (int c = 0; c < 12; c++) Rc(Mathf.Round(p0 - hw + c * cw), y, Mathf.Round(cw) + 0.5f, 1.05f, ((c + row) & 1) == 0 ? Color.white : K(0x07050c));
             }
+            Podium(tt);
+            ParkedRivals(tt);
             // foreground spectators at the barrier, cheering
             for (int sd = -1; sd <= 1; sd += 2)
                 for (int i = 0; i < 4; i++)
