@@ -18,11 +18,12 @@ namespace DuskDrift
         const int VW = 320, VH = 180;
         const float Pro = 13.2f;         // wake-up prologue (with his first lines) before the old story starts
         const float StageCam = 340f;     // the camera for the repair montage and the ending: he is on the left, the car in the middle, the road runs off to the right
-        const float VPx = 250f, VPy = 112f;   // where the road meets the horizon
-        const float GateK = 0.62f;        // the tournament gate stands half-way down the road, at half size
+        const float VPy = 112f;          // the horizon
+        const float GateK = 0.62f;        // the size of the tournament gate once he has arrived in front of it
+        const float Trip = 11.6f;        // the long drive to the stadium, added to the story once he pulls away
         const float Hold = 9.5f;         // fireworks scene, inserted once the car is finished
         const float HoldAt = 29.9f;      // story time the story freezes at while the fireworks play
-        const float IntroLength = 45.5f + Pro + Hold;
+        const float IntroLength = 45.5f + Trip + Pro + Hold;
         const float CarX = 490f;       // world x of the scrap car
         const float DigX = CarX - 90f;  // where he stands to dig, and to work on the car
 
@@ -149,6 +150,10 @@ namespace DuskDrift
             }
             float turbo = Pro + 31.0f + Hold;
             if (prevT < turbo && t >= turbo) GameAudio.Play(Sfx.Turbo);
+            float launch = Pro + Hold + 32f + LaunchU;
+            if (prevT < launch && t >= launch) GameAudio.Play(Sfx.Turbo);
+            float greet = Pro + Hold + 32f + BlimpU + 1.2f;
+            if (prevT < greet && t >= greet) GameAudio.Play(Sfx.Coin);
             float thud = 3.0f;
             if (prevT < thud && t >= thud) GameAudio.Play(Sfx.Click);
             for (int i = 0; i < fwT.Length; i++)
@@ -179,9 +184,11 @@ namespace DuskDrift
         // Things that glide (the car as it turns and drives, and its lights and smoke) are drawn at their exact position:
         // rounding a slowly moving sprite to whole screen pixels makes its edges hop one after the other, which reads as jitter.
         bool soft; float texA = 1f;
+        float rcA = 1f;                   // fades everything drawn while it is below 1
 
         void Rc(float x, float y, float w, float h, Color c)
         {
+            c.a *= rcA;
             if (c.a <= 0.003f || w <= 0f || h <= 0f) return;
             if (zm != 1f) { x = (x - zfx) * zm + zfx; y = (y - zfy) * zm + zfy; w *= zm; h *= zm; }
             if (soft)
@@ -691,7 +698,7 @@ namespace DuskDrift
             if (hi)
             {
                 hiSky.filterMode = zm < 1.6f ? FilterMode.Trilinear : FilterMode.Point; hiLand.filterMode = hiSky.filterMode;
-                Tex(hiSky, 0f, 0f, VW, VH, new Rect(0f, 0f, 1f, 1f), 1f);
+                Wide(hiSky);
             }
             else { float zKeep = zm; zm = 1f; StoryScene(cam, tod); zm = zKeep; }
 
@@ -701,7 +708,7 @@ namespace DuskDrift
                 for (int i = 0; i < 46; i++)
                 {
                     float tw = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (1.5f + Hs(i) * 2f) + i);
-                    Rc(Mathf.Round(Hs(i * 3.1f) * VW), Mathf.Round(Hs(i * 7.7f + 1f) * 70f), 1, 1, new Color(1f, 1f, 1f, night * (0.3f + 0.6f * tw)));
+                    Rc((Mathf.Round(Hs(i * 3.1f) * VW) + farX + VW) % VW, Mathf.Round(Hs(i * 7.7f + 1f) * 70f), 1, 1, new Color(1f, 1f, 1f, night * (0.3f + 0.6f * tw)));
                 }
 
             // clouds: little cumulus puffs lit from above, shaded underneath, drifting slowly
@@ -712,7 +719,7 @@ namespace DuskDrift
             for (int i = 0; i < 6 && zm < 1.3f; i++)
             {
                 float cw = 24f + Hs(i * 2.9f) * 26f;
-                float cx = ((Hs(i * 6.1f) * 520f + Time.unscaledTime * (1.2f + i * 0.45f) - camI * 0.04f) % 520f + 520f) % 520f - 100f;
+                float cx = ((Hs(i * 6.1f) * 520f + Time.unscaledTime * (1.2f + i * 0.45f) - camI * 0.04f) % 520f + 520f) % 520f - 100f + farX;
                 float cy = 14f + Hs(i * 4.3f) * 46f;
                 Rc(cx + cw * 0.15f, cy - 3f, cw * 0.30f, 1, A(Lit(cl, 0.2f), 0.9f));
                 Rc(cx + cw * 0.10f, cy - 2f, cw * 0.55f, 1, A(cl, 0.92f));
@@ -732,9 +739,18 @@ namespace DuskDrift
                 }
 
             // the land goes over sky, stars, clouds and birds, so nothing floats in front of the canyon wall
-            if (hi) Tex(hiLand, 0f, 0f, VW, VH, new Rect(0f, 0f, 1f, 1f), 1f);
+            if (hi) Wide(hiLand);
             else { float zk = zm; zm = 1f; StoryLand(); zm = zk; }
-            if (zm < 1.3f) Props(camI, tod);
+            if (zm < 1.3f && farX == 0f) Props(camI, tod);
+        }
+
+        float farX;                       // how far the camera has swung towards the road: the sky and the far mesas slide by this much
+
+        /// <summary>A full-screen backdrop, slid sideways by farX. Past its edge it carries on as its own mirror image, so there is no seam.</summary>
+        void Wide(Texture2D tex)
+        {
+            Tex(tex, farX, 0f, VW, VH, new Rect(0f, 0f, 1f, 1f), 1f);
+            if (farX < 0f) Tex(tex, farX + VW, 0f, VW, VH, new Rect(1f, 0f, -1f, 1f), 1f);
         }
 
         // ---- things standing in the sand ----
@@ -995,7 +1011,7 @@ namespace DuskDrift
             float x0 = Mathf.Round(ox + x * sc), y0 = Mathf.Round(oy + y * sc);
             var r = soft ? new Rect(ox + x * sc, oy + y * sc, w * sc, h * sc)
                          : new Rect(x0, y0, Mathf.Round(ox + (x + w) * sc) - x0, Mathf.Round(oy + (y + h) * sc) - y0);
-            GUI.color = new Color(shade, shade, shade, texA);
+            GUI.color = new Color(shade, shade, shade, texA * rcA);
             GUI.DrawTextureWithTexCoords(r, tex, uv);
         }
 
@@ -1467,6 +1483,7 @@ namespace DuskDrift
                 case 2: if (crowdTex == null) BuildCrowd(); break;
                 case 3: if (bowlTex == null) BuildBowl(); break;
                 case 4: if (farTex == null) BuildArena(); break;
+                case 5: if (blimpTex == null) BuildBlimp(); if (duneTex == null) BuildDune(); if (roadside == null) BuildRoadside(); break;
             }
         }
 
@@ -1695,6 +1712,7 @@ namespace DuskDrift
 
 
             // ---- scene ----
+            DriveSetup();
             Desert(cam, tod);
             if (hold) Fireworks(holdU);
 
@@ -1702,18 +1720,21 @@ namespace DuskDrift
             float appear = hold ? Smooth((holdU - 1.0f) / 1.2f) : (t >= HoldAt ? 1f : 0f);
             float gLit = hold ? Smooth((holdU - 2.2f) / 1.4f) : 1f;
             float gy0 = GroundY(CarX);
-            float gGx = VPx + ((CarX - StageCam) - VPx) * GateK, gGy = VPy + (gy0 - VPy) * GateK;
             bool driving = t >= 32f;
-            float dK = DriveK(t);
-            startLit = t >= 31.9f ? Mathf.Clamp((int)((t - 31.9f) / 0.2f) + 1, 0, 5) : 0; startGreen = t >= 32.95f;
-            cheer = t >= 32.6f ? Mathf.Max(0.3f, Smooth((t - 32.6f) / 0.8f)) : (hold ? 0.35f : 0.3f);
-            bool carFirst = driving && dK < GateK * 0.93f;                           // once he is through the opening the gate stands in front of him
+            float du = t - 32f;                                                       // seconds since he pulled away
+            startLit = du >= LightsU ? Mathf.Clamp((int)((du - LightsU) / 0.3f) + 1, 0, 5) : 0; startGreen = du >= LaunchU - 0.1f;
+            cheer = 0.3f + 0.35f * Smooth((du - 6f) / 2.5f) + 0.35f * Smooth((du - LaunchU + 0.1f) / 0.6f);
+            bool carFirst = driving && CarGap(du) > 0.66f;                           // once he is through the opening the gate stands in front of him
             // a gentle push-in towards the horizon while he drives in: the road, the gate and the car grow about the vanishing point, the far desert stays put
-            pushZ = t >= 32.4f ? 1f + 0.22f * Smooth((t - 32.4f) / 2.6f) : 1f;
+            pushZ = 1f + 0.22f * Smooth((du - LaunchU) / 2.4f);
             roadA = appear;
-            zm = pushZ; zfx = VPx; zfy = VPy;
-            if (appear > 0.01f) { Road(appear, tod, gy0); BowlAt(tod, gLit, appear, gy0); zm = pushZ; zfx = VPx; zfy = VPy; }
-            if (appear > 0.01f && !carFirst) GateAt(gGx, gGy, tod, gLit, appear);
+            if (appear > 0.01f)
+            {
+                Push(); Ground(tod, gy0, Smooth((du - 0.75f) / 1.1f)); Road(appear, tod, gy0);
+                BowlAt(tod, gLit, appear, gy0);
+                if (!carFirst) GateAt(tod, gLit, appear, gy0);
+                Roadside(appear, tod, gy0);
+            }
             zm = 1f;
 
             // glint from the car in the distance (7.6 to 11.6)
@@ -1728,9 +1749,10 @@ namespace DuskDrift
                 }
             }
             if (t < 32.12f) Car(carWx, cam, tod, p);                                  // the turning sprite fades in over the parked one, so there is no cut
-            if (driving) { zm = pushZ; zfx = VPx; zfy = VPy; DriveDust(tod, gy0); DriveCar(tod, gy0); }     // the dust is kicked up behind the car, not over it
-            if (appear > 0.01f && carFirst) { zm = pushZ; zfx = VPx; zfy = VPy; GateAt(gGx, gGy, tod, gLit, appear); }
+            if (driving) { Push(); DriveDust(tod, gy0); DriveCar(tod, gy0); }     // the dust is kicked up behind the car, not over it
+            if (appear > 0.01f && carFirst) GateAt(tod, gLit, appear, gy0);
             zm = 1f;
+            if (driving) Blimp(du - BlimpU);
 
             // dig dust / welding sparks / smoke / paint spray
             if (t >= 16.8f && t < 19f) { float gy = GroundY(DigX); Burst(DigX - cam + 6f, gy - 3f, 16.8f + Mathf.Floor((t - 16.8f) / 0.35f) * 0.35f, 0.35f, 7, Pal(duneNear, tod), 14f, 1f, 1f, 1f, 3f); }
@@ -1776,7 +1798,7 @@ namespace DuskDrift
             }
 
             // ---- overlays: cinema bars, captions, day counter, stage tag ----
-            float bars = 12f * Smooth(t / 1.2f) * (t > 35f ? 0f : 1f);
+            float bars = 12f * Smooth(t / 1.2f) * (t >= ArenaT ? 0f : 1f);
             Rc(0, 0, VW, bars, Color.black); Rc(0, VH - bars - 8f, VW, bars + 8f, Color.black);
 
             if (t >= 19f && t < 30.8f)
@@ -1801,122 +1823,434 @@ namespace DuskDrift
             // inside the arena, then the closing title
             if (t >= ArenaT) { Arena(t - ArenaT, tod); }
             {
-                float fa = t < ArenaT ? Smooth((t - 35.0f) / 0.5f) : (t < ArenaT + 0.6f ? 1f - Smooth((t - ArenaT) / 0.6f) : Smooth((t - 38.7f) / 0.8f));
+                float fa = t < ArenaT ? Smooth((t - ArenaT + 0.5f) / 0.5f) : (t < ArenaT + 0.6f ? 1f - Smooth((t - ArenaT) / 0.6f) : Smooth((t - Trip - 38.7f) / 0.8f));
                 if (fa > 0.001f) Rc(0, 0, VW, VH, new Color(0.02f, 0.01f, 0.06f, fa));
             }
-            if (t > 39.4f)
+            float te = t - Trip;
+            if (te > 39.4f)
             {
                 for (int i = 0; i < 40; i++)
                 {
                     float tw = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (1f + Hs(i)) + i);
                     Rc(Mathf.Round(Hs(i * 3.3f) * VW), Mathf.Round(Hs(i * 8.1f) * VH), 1, 1, new Color(1f, 1f, 1f, 0.15f + 0.4f * tw));
                 }
-                Txt(Typed("ONE DREAM.", t - 39.6f, 14f), 0, 56f, VW, 24f, bigStyle, K(0xfff5dc));
-                Txt(Typed("BEST RACER ON EARTH.", t - 41.0f, 16f), 0, 80f, VW, 24f, bigStyle, K(0xff5c8a));
-                if (t > 43f) Txt("THREE TRACKS. ONE CHAMPION.", 0, 112f, VW, 12f, subStyle, K(0xffd166));
+                Txt(Typed("ONE DREAM.", te - 39.6f, 14f), 0, 56f, VW, 24f, bigStyle, K(0xfff5dc));
+                Txt(Typed("BEST RACER ON EARTH.", te - 41.0f, 16f), 0, 80f, VW, 24f, bigStyle, K(0xff5c8a));
+                if (te > 43f) Txt("THREE TRACKS. ONE CHAMPION.", 0, 112f, VW, 12f, subStyle, K(0xffd166));
             }
         }
 
         // ---------------- the ending: the road, the gate in the distance, and the car turning away and driving in ----------------
 
+        // Everything on the road shares one perspective. Distances are measured from where the car first stood (1 = the camera's distance to it),
+        // so a thing d ahead is drawn at scale k = 1 / (1 + d - camDist): 1 where the car stood, 0 at the horizon.
+        const float RoadLen = 10f;        // how far the stadium lies down the road
+        const float RoadHW = 72.8f;       // half the road's width, at scale 1
+        const float LightsU = 10.9f, LaunchU = 12.8f, BlimpU = 5.4f;      // seconds after he pulls away: start lights, green, the blimp sets off to meet him
+        float vpx = 250f, roadX = 150f;   // where the road meets the horizon, and its centre at scale 1
+        float camDist;                    // how far the camera has followed him
+
+        /// <summary>The camera follows him down the road: it picks up speed smoothly and coasts to a stop in front of the gate.</summary>
+        static float CamDist(float du)
+        {
+            float x = Mathf.Clamp01((du - 0.6f) / 7.9f), a = x / 0.25f;
+            float y = (x < 0.25f ? 0.25f * (a * a * a - a * a * a * a * 0.5f) : x - 0.125f) / 0.875f;
+            return RoadLen * (1f - Mathf.Pow(1f - y, 2.2f));
+        }
+
+        /// <summary>How far ahead of the camera the car is: he pulls out, cruises, rolls up to the line, and on green shoots through the gate.</summary>
+        static float CarGap(float du)
+        {
+            float go = Mathf.Max(0f, du - LaunchU);
+            return 0.40f * Smooth((du - 0.45f) / 1.9f) - 0.33f * Smooth((du - 5.2f) / 3.3f) + 0.42f * go * go;
+        }
+
+        void DriveSetup()
+        {
+            float du = t - 32f, pan = Smooth((du - 0.9f) / 3.4f);
+            camDist = CamDist(du);
+            vpx = Mathf.Lerp(250f, 160f, pan); roadX = Mathf.Lerp(CarX - StageCam, 160f, pan);        // from beside the road to right behind him
+            farX = vpx - 250f;
+        }
+
+        /// <summary>The scale of something that ends up at scale kEnd once the camera has arrived.</summary>
+        float FarK(float kEnd) => 1f / (1f / kEnd + RoadLen - camDist);
+        float RoadX(float k) => vpx + (roadX - vpx) * k;
+        void Push() { zm = pushZ; zfx = vpx; zfy = VPy; }
+        /// <summary>Draw at scale k with the origin at (x, y); returns through zfx, zfy where that is on screen.</summary>
+        void At(float k, float x, float y) { zm = k * pushZ; zfx = vpx + (x - vpx) * pushZ; zfy = VPy + (y - VPy) * pushZ; }
+
         void BowlAt(float tod, float lit, float appear, float gy0)
         {
-            float bx = VPx + ((CarX - StageCam) - VPx) * BowlK, by = VPy + (gy0 - VPy) * BowlK;
-            float k = BowlK * (0.4f + 0.6f * Ease(appear)), z = pushZ;      // it rises out of the haze with the fireworks
-            zm = k * z; zfx = VPx + (bx - VPx) * z; zfy = VPy + (by - VPy) * z;
-            StadiumBack(bx, by, tod, lit);
-            zm = 1f;
+            float k = FarK(BowlK);
+            At(k * (0.4f + 0.6f * Ease(appear)), RoadX(k), VPy + (gy0 - VPy) * k);      // it rises out of the haze with the fireworks
+            soft = true;
+            float away = 1f - Smooth((k - 0.1f) / 0.15f);
+            if (lit > 0.01f && away > 0f)                                                // from far off its lights stand like a dome of light over the desert
+            {
+                for (int i = 0; i < 9; i++)
+                {
+                    float rx = 760f - i * 62f, ry = 560f - i * 46f;
+                    for (int j = 0; j < 14; j++) { float f = (j + 0.5f) / 14f, w = rx * Mathf.Sqrt(1f - f * f); Rc(zfx - w, zfy - ry * (j + 1f) / 14f, w * 2f, ry / 14f, new Color(1f, 0.62f, 0.38f, 0.035f * lit * away)); }
+                }
+                float T = Time.unscaledTime;
+                for (int sd = -1; sd <= 1; sd += 2)                                        // and two searchlights turn slowly in the sky
+                {
+                    float sway = sd * 0.35f + 0.22f * Mathf.Sin(T * 0.6f + sd);
+                    for (int j = 0; j < 40; j++) { float h = j * 24f, w = 14f + j * 2.2f; Rc(zfx + sd * 250f + sway * h - w / 2f, zfy - 150f - h - 24f, w, 24.5f, new Color(1f, 0.93f, 0.75f, 0.16f * lit * away * (1f - j / 40f))); }
+                }
+            }
+            StadiumBack(zfx, zfy, tod, lit);
+            soft = false; zm = 1f;
         }
 
-        void GateAt(float gx, float gy, float tod, float lit, float appear)
+        void GateAt(float tod, float lit, float appear, float gy0)
         {
-            float k = GateK * (0.25f + 0.75f * Ease(appear));            // it rises out of the haze as the fireworks go off
-            float z = pushZ;                                             // the venue sits inside the push-in: scale k about its base, then z about the vanishing point
-            zm = k * z; zfx = VPx + (gx - VPx) * z; zfy = VPy + (gy - VPy) * z;
+            float k = FarK(GateK);
+            At(k * (0.25f + 0.75f * Ease(appear)), RoadX(k), VPy + (gy0 - VPy) * k);    // it rises out of the haze as the fireworks go off
             bannerA = Ease(appear);
-            Gantry(gx, gy, tod, lit);
-            zm = 1f;
+            float near = Smooth((k - 0.15f) / 0.12f);                                   // far away only its shape and lamps are drawn; the people and the banner come in as he gets close
+            soft = camDist < RoadLen;
+            if (near < 1f) GateFar(zfx, zfy, tod, lit);
+            if (near > 0f) { rcA = near; Gantry(zfx, zfy, tod, lit); rcA = 1f; }
+            soft = false; zm = 1f;
         }
 
-        /// <summary>The track he will drive: it runs from the foreground to the horizon at the right, narrowing as it goes.</summary>
+        /// <summary>The gate and its two stands as seen from far down the road.</summary>
+        void GateFar(float x, float gy, float tod, float lit)
+        {
+            float sh = Mathf.Lerp(1f, 0.6f, tod / 2f), PX = RoadHW + 7f;
+            Color steelDk = Mul(K(0x2b2d44), sh), steel = Mul(K(0x5a6283), sh), gold = K(0xffd166), pink = K(0xff3b6b);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float x0 = side < 0 ? x - PX - 15f - CrowdW : x + PX + 15f;
+                Rc(x0 - 6f, gy - 68f, CrowdW + 12f, 68f, Mul(K(0x2a2440), sh));
+                for (int j = 0; j < 3; j++) Rc(x0, gy - 24f - j * 14f, CrowdW, 7f, Mul(j == 1 ? K(0x8a5a3a) : K(0x7a4660), sh));       // rows of people, melted together by the distance
+                Rc(x0 - 6f, gy - 68f, CrowdW + 12f, 4f, steel); Rc(x0, gy - 62f, CrowdW, 4f, A(gold, 0.8f * lit));
+                Rc(x0 - 3f, gy - 9f, CrowdW + 6f, 9f, Mul(side < 0 ? K(0xe8362a) : K(0x2a6fdb), sh));
+                Rc(x + side * PX - 7f, gy - 84f, 14f, 84f, steelDk); Rc(x + side * PX - 5f, gy - 84f, 6f, 84f, steel);
+                Rc(x + side * PX - 10f, gy - 91f, 20f, 7f, Color.Lerp(K(0x6a6f8a), Color.white, lit));
+            }
+            Rc(x - PX - 6f, gy - 82f, PX * 2f + 12f, 11f, steelDk); Rc(x - PX - 4f, gy - 75f, PX * 2f + 8f, 5f, A(pink, 0.4f + 0.6f * lit));
+            Rc(x - PX + 13f, gy - 60f, PX * 2f - 26f, 17f, K(0x15101f)); Rc(x - PX + 13f, gy - 60f, PX * 2f - 26f, 4f, A(gold, 0.8f * lit));
+        }
+
+        /// <summary>A flat patch on the road plane from d0 to d1 ahead, between two sideways offsets (at scale 1) that are given for its near and far end. Drawn a row at a time.</summary>
+        void Slab(float d0, float d1, float l0, float r0, float l1, float r1, float gy0, Color c)
+        {
+            float z0 = Mathf.Max(0.62f, 1f + d0 - camDist), z1 = 1f + d1 - camDist;
+            if (z1 <= z0) return;
+            float span = gy0 - VPy, yb = VPy + span / z0, ya = VPy + span / z1;
+            for (float y = ya; y < yb;)
+            {
+                float yn = Mathf.Min(yb, Mathf.Floor(y + 1.0001f)), k = ((y + yn) / 2f - VPy) / span, f = Mathf.InverseLerp(d0, d1, 1f / k - 1f + camDist);
+                float cx = RoadX(k), xl = cx + Mathf.Lerp(l0, l1, f) * k, xr = cx + Mathf.Lerp(r0, r1, f) * k;
+                Rc(xl, y, xr - xl, yn - y, c);
+                y = yn;
+            }
+        }
+
+        Color Haze(float tod) => Color.Lerp(Pal(duneFar, tod), Pal(skyHor, tod), 0.45f);
+
+        /// <summary>The desert floor once the camera is moving: it runs under us in bands that get closer together and melt into haze towards the horizon.</summary>
+        void Ground(float tod, float gy0, float a)
+        {
+            if (a <= 0.01f) return;
+            float span = gy0 - VPy;
+            Color haze = Haze(tod), mid = Pal(duneMid, tod), near = Pal(duneNear, tod);
+            for (float y = VPy; y < VH; y += 1f)
+            {
+                float k = (y + 0.5f - VPy) / span;
+                Color c = k < 0.4f ? Color.Lerp(haze, mid, Smooth(k / 0.4f)) : Color.Lerp(mid, near, Smooth((k - 0.4f) / 0.7f));
+                Rc(-2f, y, VW + 4f, 1.05f, A(c, a));
+            }
+            const float Band = 0.34f;                                                    // one dark and one light band of sand
+            int i0 = Mathf.FloorToInt((camDist - 0.4f) / Band);
+            for (int i = i0; i < i0 + 16; i++)
+            {
+                float z0 = Mathf.Max(0.55f, 1f + i * Band - camDist), z1 = 1f + (i + 0.5f) * Band - camDist;
+                if (z1 <= z0) continue;
+                float con = Mathf.Clamp01((5.2f - z1) / 3f);
+                Rc(-2f, VPy + span / z1, VW + 4f, span / z0 - span / z1, A(K(0x12061c), 0.30f * con * a));
+                Rc(-2f, VPy + span / z1, VW + 4f, Mathf.Max(0.25f, 0.8f / z1), A(haze, 0.35f * con * a));                    // a lit lip on each ripple
+            }
+        }
+
+        /// <summary>The road to the stadium: it runs from the foreground all the way to the horizon, narrowing as it goes.</summary>
         void Road(float a, float tod, float gy0)
         {
-            float shade = Mathf.Lerp(1f, 0.6f, tod / 2f);
-            Color asphalt = Mul(K(0x2a2236), shade), edge = K(0xff5c8a), dash = K(0xffd166);
-            float p0x = CarX - StageCam;
-            for (float y = VPy + 2f; y < VH; y += 1f)
+            float shade = Mathf.Lerp(1f, 0.6f, tod / 2f), span = gy0 - VPy;
+            Color asphalt = Mul(K(0x2a2236), shade), far = Color.Lerp(Haze(tod), asphalt, 0.45f), edge = K(0xff5c8a), dash = K(0xffd166);
+            float kEnd = FarK(BowlK);                                                    // it ends in the stadium's tunnel
+            for (float y = Mathf.Floor(VPy + span * kEnd); y < VH; y += 1f)
             {
-                float k = (y - VPy) / (gy0 - VPy);                            // 0 at the horizon, 1 where the car stands
-                float cx = VPx + (p0x - VPx) * k, hw = 3f + 68f * k;
-                Rc(cx - hw, y, hw * 2f, 1, A(asphalt, a));
-                Rc(cx - hw, y, Mathf.Max(1f, hw * 0.05f), 1, A(edge, a)); Rc(cx + hw - Mathf.Max(1f, hw * 0.05f), y, Mathf.Max(1f, hw * 0.05f), 1, A(edge, a));
-                if (((int)(8f / Mathf.Max(0.05f, k)) & 1) == 0) Rc(cx - Mathf.Max(0.5f, hw * 0.03f), y, Mathf.Max(1f, hw * 0.06f), 1, A(dash, a * 0.85f));
+                float k = (y + 0.5f - VPy) / span, cx = RoadX(k), hw = RoadHW * k, ew = Mathf.Max(0.5f, hw * 0.05f);
+                float fog = Smooth((k - 0.06f) / 0.3f);
+                Rc(cx - hw, y, hw * 2f, 1, A(Color.Lerp(far, asphalt, fog), a));
+                Rc(cx - hw, y, ew, 1, A(edge, a * (0.55f + 0.45f * fog))); Rc(cx + hw - ew, y, ew, 1, A(edge, a * (0.55f + 0.45f * fog)));
             }
-            StartLine(a, tod, gy0);
+            const float Dash = 0.3f;
+            int i0 = Mathf.FloorToInt((camDist - 0.4f) / Dash);
+            for (int i = i0; i < i0 + 34; i++)
+            {
+                float d = i * Dash;
+                if (d + Dash * 0.5f > RoadLen + 0.02f) break;
+                Slab(d, d + Dash * 0.5f, -2.4f, 2.4f, -2.4f, 2.4f, gy0, A(dash, a * 0.85f * Mathf.Clamp01((9f - d + camDist) / 4f)));
+            }
+            StartLine(a * Smooth((FarK(GateK) - 0.12f) / 0.1f), tod, gy0);
         }
 
         /// <summary>The start of the race, painted in the road's perspective: a wide chequered band, grid boxes before it, and striped barriers with sponsor boards along both edges.</summary>
         void StartLine(float a, float tod, float gy0)
         {
-            float shade = Mathf.Lerp(1f, 0.6f, tod / 2f);
-            float p0x = CarX - StageCam, span = gy0 - VPy;
-            Color dark = K(0x15101f), white = Mul(Color.white, 0.95f * shade);
+            if (a <= 0.01f) return;
+            float shade = Mathf.Lerp(1f, 0.6f, tod / 2f), span = gy0 - VPy;
+            Color white = Mul(Color.white, 0.95f * shade), chkW = Mul(Color.white, 0.93f - 0.25f * (1f - shade)), chkB = K(0x07050c);
 
-            // chequered band: two rows of big squares across the whole road, one scanline at a time so every square keeps the road's slant
-            float yL = Mathf.Round(VPy + span * GateK) + 1f;
-            Color chkW = Mul(Color.white, 0.93f - 0.25f * (1f - shade));
-            Color chkB = K(0x07050c);
-            for (int sy = 0; sy < 12; sy++)
-            {
-                float y = yL + sy, k = (y - VPy) / span;
-                float cx = VPx + (p0x - VPx) * k, hw = 3f + 68f * k, cw = hw * 2f / 8f;
-                if (sy == 0 || sy == 11) { Rc(Mathf.Round(cx - hw), y, Mathf.Round(hw * 2f), 1.05f, A(chkW, a)); continue; }      // a white edge top and bottom frames the band
-                int row = (sy - 1) / 5;
+            // chequered band: two rows of big squares across the whole road just before the gate, framed in white
+            const float L0 = RoadLen + 0.24f, L1 = RoadLen + 0.54f, Hw = RoadHW;
+            Slab(L0 - 0.03f, L1 + 0.03f, -Hw, Hw, -Hw, Hw, gy0, A(chkW, a));
+            for (int row = 0; row < 2; row++)
                 for (int c = 0; c < 8; c++)
-                {
-                    float xa = Mathf.Round(cx - hw + c * cw), xb = Mathf.Round(cx - hw + (c + 1) * cw);
-                    Rc(xa, y, xb - xa + 0.5f, 1.05f, A(((c + row) & 1) == 0 ? chkW : chkB, a));
-                }
-            }
+                    if (((c + row) & 1) == 1)
+                    {
+                        float xa = -Hw + c * Hw / 4f, xb = xa + Hw / 4f, da = Mathf.Lerp(L0, L1, row * 0.5f), db = Mathf.Lerp(L0, L1, row * 0.5f + 0.5f);
+                        Slab(da, db, xa, xb, xa, xb, gy0, A(chkB, a));
+                    }
             // grid boxes for the cars lined up before the line
             for (int g = 0; g < 4; g++)
-            {
-                float k0 = 0.90f - g * 0.065f, k1 = k0 - 0.04f;
-                float y0 = VPy + span * k1, y1 = VPy + span * k0;
-                float cx0 = VPx + (p0x - VPx) * k0, hw0 = 3f + 68f * k0, cx1 = VPx + (p0x - VPx) * k1, hw1 = 3f + 68f * k1;
                 for (int lane = -1; lane <= 1; lane += 2)
                 {
-                    float xa0 = cx0 + lane * hw0 * 0.62f, xb0 = cx0 + lane * hw0 * 0.18f, xa1 = cx1 + lane * hw1 * 0.62f, xb1 = cx1 + lane * hw1 * 0.18f;
-                    Rc(Mathf.Min(xa0, xb0), y1 - 0.6f, Mathf.Abs(xb0 - xa0), 1, A(white, 0.8f * a));                         // the back of the box
-                    for (float y = y0; y < y1; y += 1f)                                                                       // its two sides in perspective
-                    {
-                        float f = (y - y0) / Mathf.Max(0.5f, y1 - y0);
-                        Rc(Mathf.Lerp(xa1, xa0, f), y, 1, 1, A(white, 0.8f * a)); Rc(Mathf.Lerp(xb1, xb0, f), y, 1, 1, A(white, 0.8f * a));
-                    }
+                    float d0 = RoadLen - 0.75f + g * 0.24f + (lane > 0 ? 0.1f : 0f), d1 = d0 + 0.17f, xo = lane * 45f, xi = lane * 13f;
+                    Slab(d0, d0 + 0.02f, Mathf.Min(xo, xi), Mathf.Max(xo, xi), Mathf.Min(xo, xi), Mathf.Max(xo, xi), gy0, A(white, 0.75f * a));
+                    Slab(d0, d1, xo - 0.8f, xo + 0.8f, xo - 0.8f, xo + 0.8f, gy0, A(white, 0.75f * a)); Slab(d0, d1, xi - 0.8f, xi + 0.8f, xi - 0.8f, xi + 0.8f, gy0, A(white, 0.75f * a));
                 }
-            }
             // barriers: red and white blocks along both edges, with tall sponsor boards (made-up names) every few blocks
             Color red = Mul(K(0xe8362a), shade), board0 = K(0x2a6fdb), board1 = K(0xffd166), board2 = K(0x2fa35a);
-            for (int side = -1; side <= 1; side += 2)
-                for (int i = 0; i < 40; i++)
+            for (int i = 39; i >= 0; i--)
+                for (int side = -1; side <= 1; side += 2)
                 {
-                    float k = 1f - i * (1f - GateK) / 40f, kn = 1f - (i + 1) * (1f - GateK) / 40f;
-                    float y = VPy + span * k, yn = VPy + span * kn;
-                    float cx = VPx + (p0x - VPx) * k, hw = 3f + 68f * k;
-                    float h = Mathf.Max(1.5f, 4f * k), w = Mathf.Max(1.5f, 3.5f * k);
-                    float bx = cx + side * (hw + w * 0.6f + 1f);
+                    float z = 1f + RoadLen - 0.6f + i * 0.03f - camDist;
+                    if (z < 0.3f) continue;
+                    float k = 1f / z, y = VPy + span * k, h = 4.6f * k, w = 4.2f * k, bx = RoadX(k) + side * (RoadHW + 4f) * k;
                     Rc(bx - w / 2f, y - h, w, h, A(((i / 2) & 1) == 0 ? red : white, a));
-                    if (i % 8 == 3)
+                    if (i % 10 == 4)
                     {
-                        float bw = Mathf.Max(6f, 20f * k), bh = Mathf.Max(3f, 9f * k);
-                        Color bc = (i / 8) % 3 == 0 ? board0 : ((i / 8) % 3 == 1 ? board1 : board2);
-                        float bxx = bx + side * (bw * 0.5f + 1f);
+                        float bw = 26f * k, bh = 11f * k, bxx = bx + side * (bw * 0.5f + 2f * k);
+                        Color bc = (i / 10) % 3 == 0 ? board0 : ((i / 10) % 3 == 1 ? board1 : board2);
                         Rc(bxx - bw / 2f, y - h - bh, bw, bh, A(Mul(bc, shade), a));
-                        Rc(bxx - bw / 2f, y - h - bh, bw, Mathf.Max(1f, bh * 0.14f), A(Color.white, 0.5f * a));
+                        Rc(bxx - bw / 2f, y - h - bh, bw, bh * 0.14f, A(Color.white, 0.5f * a));
                         Rc(bxx - bw * 0.35f, y - h - bh * 0.6f, bw * 0.3f, bh * 0.35f, A(Mul(Color.white, shade), a));             // logo: a box ...
-                        Rc(bxx + bw * 0.05f, y - h - bh * 0.55f, bw * 0.3f, Mathf.Max(1f, bh * 0.12f), A(Mul(Color.white, shade), a));    // ... and a line
+                        Rc(bxx + bw * 0.05f, y - h - bh * 0.55f, bw * 0.3f, bh * 0.12f, A(Mul(Color.white, shade), a));    // ... and a line
                     }
                 }
+        }
+
+        struct SideThing { public float d, lat, seed; public int kind; }
+        SideThing[] roadside;
+
+        /// <summary>What he passes on the way: low dunes, cacti, rocks and signs scattered over the desert, and a pair of lit posts every so often along the road.</summary>
+        void BuildRoadside()
+        {
+            var l = new System.Collections.Generic.List<SideThing>();
+            for (int i = 0; i < 19; i++)
+                for (int side = -1; side <= 1; side += 2) l.Add(new SideThing { d = 1.1f + i * 0.48f, lat = side * (RoadHW + 9f), kind = 0 });
+            for (int i = 0; i < 62; i++)
+            {
+                float h = Hs(i * 3.7f + 1f), h2 = Hs(i * 8.3f + 2f);
+                var o = new SideThing { d = 1.3f + i * 0.14f + h2 * 0.1f, kind = 1 + (int)(Hs(i * 5.9f + 7f) * 6.99f), seed = i * 1.7f };
+                bool tall = o.kind <= 2 || o.kind == 6;
+                o.lat = ((i & 1) == 0 ? -1f : 1f) * (RoadHW + (tall ? 85f : 42f) + 310f * h * h);
+                float k = 1f / (1f + o.d), px = 250f + (CarX - StageCam - 250f + o.lat) * k;            // where it stands on screen before he sets off:
+                if (tall && px > 190f && px < 292f) o.kind = 5;                                          // nothing tall may hide the stadium in the distance
+                l.Add(o);
+            }
+            for (int i = 0; i < 22; i++)
+                l.Add(new SideThing { d = 1.8f + i * 0.38f, lat = ((i & 1) == 0 ? -1f : 1f) * (RoadHW + 150f + 260f * Hs(i * 2.9f + 5f)), kind = 9, seed = i });
+            l.Sort((a, b) => b.d.CompareTo(a.d));
+            roadside = l.ToArray();
+        }
+
+        void Roadside(float a, float tod, float gy0)
+        {
+            if (roadside == null) BuildRoadside();
+            if (duneTex == null) BuildDune();
+            float span = gy0 - VPy, sh = Mathf.Lerp(1f, 0.42f, tod / 2f), zHaze = 9f, zGate = 1f / FarK(GateK);
+            Color haze = Haze(tod), glow = K(0xffd166);
+            soft = true;
+            for (int i = 0; i < roadside.Length; i++)
+            {
+                var o = roadside[i];
+                float z = 1f + o.d - camDist;
+                // veils of dusty air between the far things and the nearer ones: this is what sets the stadium far behind the foreground
+                while (zHaze > z && zHaze > 1.6f) { Veil(haze, zHaze, a * Smooth((zGate - zHaze) / 1.5f)); zHaze *= 0.62f; }
+                if (z < 0.34f) continue;
+                float k = 1f / z, x = RoadX(k) + o.lat * k, y = VPy + span * k;
+                if (x < -120f * k || x > VW + 120f * k) continue;
+                float shade = Mathf.Lerp(sh * 1.35f, sh, Smooth(k * 2f));
+                rcA = a * Smooth((k - 0.05f) / 0.05f);
+                if (o.kind == 0)
+                {   // a marker post with a lamp
+                    At(k, x, y);
+                    Rc(zfx - 1.2f, zfy - 20f, 2.4f, 20f, Mul(K(0xc8c4d8), sh * 1.3f)); Rc(zfx - 1.2f, zfy - 13f, 2.4f, 4f, K(0xe8362a));
+                    Rc(zfx - 1.8f, zfy - 23f, 3.6f, 3.6f, glow); Rc(zfx - 4.5f, zfy - 26f, 9f, 9f, A(glow, 0.16f));
+                }
+                else if (o.kind == 9)
+                {
+                    zm = pushZ; zfx = vpx; zfy = VPy;
+                    float w = (150f + 90f * Hs(o.seed * 4.3f)) * k, h = (15f + 12f * Hs(o.seed * 7.1f)) * k;
+                    Tex(duneTex, x - w / 2f, y - h, w, h * 1.04f, new Rect(0f, 0f, 1f, 1f), 1f);
+                }
+                else
+                {
+                    At(k * (o.kind <= 2 ? 3.1f + Hs(o.seed) * 0.8f : 2.3f), x, y);
+                    switch (o.kind)
+                    {
+                        case 1: case 2: Saguaro(zfx, zfy, 15f + Hs(o.seed * 2f) * 7f, shade, o.seed); break;
+                        case 3: RockPile(zfx, zfy, shade, o.seed); break;
+                        case 4: PricklyPear(zfx, zfy, shade); break;
+                        case 5: Bush(zfx, zfy, shade, o.seed); break;
+                        case 6: DeadTree(zfx, zfy, shade); break;
+                        default: RockPile(zfx, zfy, shade, o.seed); break;
+                    }
+                }
+                rcA = 1f;
+            }
+            soft = false; rcA = 1f; zm = 1f;
+        }
+
+        /// <summary>A soft band of dust along the horizon. The farther it hangs, the thinner and lower it lies.</summary>
+        void Veil(Color haze, float z, float a)
+        {
+            float zk = zm, fx = zfx, fy = zfy; zm = 1f;
+            float h = 5f + 22f / z, below = 42f / z;
+            for (int j = 0; j < 6; j++) { float f = 1f - j / 6f; Rc(-1f, VPy - h * f, VW + 2f, h * f + below * f, A(haze, 0.045f * a)); }
+            zm = zk; zfx = fx; zfy = fy;
+        }
+
+        Texture2D duneTex;
+        /// <summary>One low dune: lit on the crest, falling into shadow, with a dithered pixel edge between the tones.</summary>
+        void BuildDune()
+        {
+            const int W = 128, H = 20;
+            var b = new Color32[W * H];
+            Color crest = K(0x8a3f62), body = K(0x55284f), foot = K(0x3a1a46);
+            for (int x = 0; x < W; x++)
+            {
+                float u = x / (W - 1f), top = Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Pow(u, 0.8f)), 1.4f) * (H - 2);
+                for (int y = 0; y < H; y++)
+                {
+                    float f = top <= 0.01f ? 2f : (top - y) / Mathf.Max(3f, top);                       // 0 on the crest, 1 at the foot
+                    float di = ((x * 2 + y * 3) & 3) / 4f * 0.22f;
+                    Color c = f + di < 0.3f ? crest : (f + di < 0.72f ? body : foot);
+                    c.a = y <= top ? Mathf.Clamp01((y + 1) / 3f) * (y == 0 ? 0.6f : 1f) : 0f;
+                    b[y * W + x] = c;
+                }
+            }
+            duneTex = new Texture2D(W, H, TextureFormat.RGBA32, true) { filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp };
+            duneTex.SetPixels32(b); duneTex.Apply();
+        }
+
+        // ---------------- the blimp that greets him ----------------
+
+        const int BlimpW = 196, BlimpH = 50, BlimpUp = 4;
+        const string Greet1 = "WELCOME, OUTSIDER,", Greet2 = "TO THE WORLD OF RACING";
+        Texture2D blimpTex;
+
+        // 5x7 capitals, one string per letter, rows from the top
+        static readonly System.Collections.Generic.Dictionary<char, string> font57 = new System.Collections.Generic.Dictionary<char, string>
+        {
+            { 'A', ".###.#...##...#######...##...##...#" }, { 'C', ".####" + "#...." + "#...." + "#...." + "#...." + "#...." + ".####" },
+            { 'D', "####.#...##...##...##...##...#####." }, { 'E', "######....#....####.#....#....#####" },
+            { 'F', "######....#....####.#....#....#...." }, { 'G', ".#####....#....#..###...##...#.###." },
+            { 'H', "#...##...##...#######...##...##...#" }, { 'I', "#####..#....#....#....#....#..#####" },
+            { 'L', "#....#....#....#....#....#....#####" }, { 'M', "#...###.###.#.##.#.##...##...##...#" },
+            { 'N', "#...###..###..##.#.##..###..###...#" }, { 'O', ".###.#...##...##...##...##...#.###." },
+            { 'R', "####.#...##...#####.#.#..#..#.#...#" }, { 'S', ".#####....#.....###.....#....#####." },
+            { 'T', "#####..#....#....#....#....#....#.." }, { 'U', "#...##...##...##...##...##...#.###." },
+            { 'W', "#...##...##...##.#.##.#.###.###...#" }, { ',', "......................##...#...#..." }, { ' ', "..................................." }
+        };
+
+        /// <summary>How wide a line of the pixel letters is: five dots a letter and one between them.</summary>
+        static int TextW(string s) => s.Length * 6 - 1;
+
+        void BuildBlimp()
+        {
+            var lo = new Color32[BlimpW * BlimpH];                                       // drawn from the top row down
+            void Put(int x, int y, Color c) { if (x >= 0 && x < BlimpW && y >= 0 && y < BlimpH) lo[y * BlimpW + x] = c; }
+            Color ink = K(0x1c1030), cream = K(0xfff1d6), shadeC = K(0xe0b8a8), dark = K(0xa8708a), redC = K(0xe8362a), goldC = K(0xffc23a), steel = K(0x5a6283);
+            const float CX = 102f, CY = 21f, RX = 92f, RY = 20f;
+            // tail fins, behind the hull
+            for (int x = 0; x < 30; x++)
+                for (int y = 0; y < 42; y++)
+                {
+                    float reach = 21f - Mathf.Max(0, x - 8) * 0.62f;
+                    if (Mathf.Abs(y - CY) <= reach && Mathf.Abs(y - CY) > 2f) Put(x, y, Mathf.Abs(y - CY) > reach - 1.2f || x == 0 ? ink : ((y / 5) & 1) == 0 ? redC : goldC);
+                }
+            // the cabin hangs below, with lit windows and a little propeller
+            for (int x = 82; x < 122; x++)
+                for (int y = 38; y < 49; y++)
+                {
+                    int inset = Mathf.Max(0, y - 44);
+                    if (x < 82 + inset || x >= 122 - inset) continue;
+                    bool rim = x == 82 + inset || x == 121 - inset || y == 48;
+                    Put(x, y, rim ? ink : (y >= 42 && y < 45 && (x - 84) % 6 < 4 ? goldC : steel));
+                }
+            // the hull: a fat cigar, cream with a red and gold nose and tail
+            for (int y = 0; y < 43; y++)
+                for (int x = 0; x < BlimpW; x++)
+                {
+                    float u = (x + 0.5f - CX) / RX, v = (y + 0.5f - CY) / RY;
+                    float r = Mathf.Pow(Mathf.Abs(u), 2.9f) + v * v;
+                    if (r > 1f) continue;
+                    float edge = Mathf.Pow(Mathf.Abs(u), 2.9f) + (Mathf.Abs(v) + 0.055f) * (Mathf.Abs(v) + 0.055f);
+                    float di = ((x + y) & 1) * 0.08f;
+                    Color c = v + di < 0.52f ? cream : (v + di < 0.78f ? shadeC : dark);
+                    float au = Mathf.Abs(u);
+                    if (au > 0.80f) { c = au > 0.90f ? redC : (au > 0.855f ? goldC : redC); if (v + di > 0.5f) c = Mul(c, 0.72f); c.a = 1f; }
+                    if (edge > 1f || r > 0.965f) c = ink;
+                    Put(x, y, c);
+                }
+            // the greeting, one dot of the letters to a pixel of the hull
+            void Line(string s, int y0)
+            {
+                int x0 = Mathf.RoundToInt(CX - TextW(s) / 2f);
+                for (int i = 0; i < s.Length; i++)
+                {
+                    string g = font57[s[i]];
+                    for (int n = 0; n < 35; n++) if (g[n] == '#') Put(x0 + i * 6 + n % 5, y0 + n / 5, ink);
+                }
+            }
+            Line(Greet1, 11); Line(Greet2, 21);
+            // blown up four times with hard edges, so it stays crisp close up and smooth from far away
+            int W = BlimpW * BlimpUp, H = BlimpH * BlimpUp;
+            var hi = new Color32[W * H];
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) hi[(H - 1 - y) * W + x] = lo[(y / BlimpUp) * BlimpW + x / BlimpUp];
+            blimpTex = new Texture2D(W, H, TextureFormat.RGBA32, true) { filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp };
+            blimpTex.SetPixels32(hi); blimpTex.Apply();
+        }
+
+        /// <summary>It rises over the stadium, floats out to meet him and hangs overhead with its greeting. b = seconds since it set off.</summary>
+        void Blimp(float b)
+        {
+            if (b <= 0f) return;
+            if (blimpTex == null) BuildBlimp();
+            float u = Smooth(b / 2.9f), T = b;
+            float s = Mathf.Lerp(0.1f, 1f, u * u);
+            float x = Mathf.Lerp(vpx + 34f, 160f, u) + Mathf.Sin(T * 0.7f) * 2f * u, y = Mathf.Lerp(94f, 38.5f, Smooth(b / 2.5f)) + Mathf.Sin(T * 1.1f) * 1.2f * u;
+            float lift = Smooth((b - (LaunchU - BlimpU) - 0.2f) / 2.6f);                   // it climbs away as he drives in underneath
+            y -= lift * 2f;
+            rcA = Smooth(b / 0.5f); soft = true;
+            At(1f, x, y); zm = s; zfx = x; zfy = y;
+            // a soft glow round it, so it stands out from the sky
+            for (int i = 0; i < 3; i++) Rc(x - 88f + i * 14f, y - 25f - i * 3f, 176f - i * 28f, 46f + i * 6f, new Color(1f, 0.75f, 0.6f, 0.05f));
+            Tex(blimpTex, x - 102f, y - 21f, BlimpW, BlimpH, new Rect(0f, 0f, 1f, 1f), 1f);
+            // blinking lamps on the nose and the tail, and the propeller
+            float blink = 0.5f + 0.5f * Mathf.Sin(T * 5f);
+            Rc(x + 90f, y - 1.5f, 3f, 3f, A(K(0x42ff7a), 0.4f + 0.6f * blink)); Rc(x - 102f, y - 22f, 3f, 3f, A(K(0xff3b3b), 1f - 0.6f * blink));
+            float pr = Mathf.Abs(Mathf.Sin(T * 23f)) * 5f;
+            Rc(x - 23f, y + 22f - pr, 1.4f, pr * 2f, A(K(0xe8e8f0), 0.8f));
+            soft = false; rcA = 1f; zm = 1f;
         }
 
         // The turning car: 49 frames in a 7x7 grid of 256 px cells, 43 px to the metre. Yaw 90 is side-on with the nose to the right, 0 is straight on from behind.
@@ -1966,21 +2300,13 @@ namespace DuskDrift
             return driveTex;
         }
 
-        /// <summary>Where the car is on screen for a given depth factor k (1 = where it stands, 0 = the horizon).</summary>
-        static void DrivePoint(float k, float gy0, out float px, out float py)
-        {
-            px = VPx + ((CarX - StageCam) - VPx) * k; py = VPy + (gy0 - VPy) * k;
-        }
-
-        static float DriveTau(float t) => Mathf.Max(0f, t - 32.45f);
-        static float DriveK(float t) { float tau = DriveTau(t); return 1f / (1f + 0.33f * tau * tau); }      // he pulls away as the turn finishes
-
         void DriveCar(float tod, float gy0)
         {
             float turn = Smooth((t - 32f) / 1.15f);
-            float tau = DriveTau(t), k = DriveK(t);
-            float px, py; DrivePoint(k, gy0, out px, out py);
-            float yaw = Mathf.Lerp(90f, 15f * k, turn);                                      // on the road we keep seeing a little of his right side, less and less as he gets away
+            float du = t - 32f, k = 1f / (1f + CarGap(du)), tau = Mathf.Max(0f, du - 0.45f);
+            float weave = Mathf.Sin(du * 0.9f) * Smooth((du - 2.5f) / 1.5f) * (1f - Smooth((du - 6f) / 2f));      // he takes the empty road with a lazy sway
+            float px = RoadX(k) + weave * 5f * k, py = VPy + (gy0 - VPy) * k;
+            float yaw = Mathf.Lerp(90f, 15f * k * (vpx - roadX) / 100f + 2f + 2f * weave, turn);   // while the road still leans away we see a little of his right side
             float dShade = 1f - 0.88f * Smooth((0.34f - k) / 0.12f);                          // it rolls into the dark tunnel
             float S = DriveS * k;
             float high = 1f - Smooth(DriveFrame(yaw) / 17f);                                  // the camera sinks from the parked car's height to road level over the first 17 frames
@@ -1988,7 +2314,7 @@ namespace DuskDrift
             soft = true;
             float wid = (4.6f * Mathf.Sin(yaw * Mathf.Deg2Rad) + 1.8f * Mathf.Cos(yaw * Mathf.Deg2Rad)) * DrivePx * S;
             Rc(px - wid / 2f, py - 1f * k, wid, Mathf.Max(1f, 3f * k), new Color(0f, 0f, 0f, 0.28f * dShade));
-            float bob = tau > 0f ? Mathf.Sin(tau * 7f) * 0.35f * k * Mathf.Exp(-tau * 0.7f) : 0f;   // one soft heave of the springs as he pulls away
+            float bob = Mathf.Sin(tau * 7f) * 0.35f * k * Mathf.Exp(-tau * 0.7f);              // one soft heave of the springs as he pulls away
             float y = py + Mathf.Lerp(0f, SideDY, high) + bob;
             DriveSprite(px, y, S, yaw, dShade, Smooth((t - 32f) / 0.12f));
             if (turn < 0.25f)
@@ -1996,7 +2322,7 @@ namespace DuskDrift
                 float a = 1f - Smooth(turn / 0.25f);
                 Rc(px - 1f, gy0 - 23f, 5f, 5f, A(K(0xffb594), a)); Rc(px - 2f, gy0 - 25f, 7f, 3f, A(K(0xf2e44c), a));
             }
-            if (dShade > 0.3f) RearFx(px, y, S, yaw, 0.85f, Smooth((turn - 0.6f) / 0.4f) * dShade);
+            if (dShade > 0.3f) RearFx(px, y, S, yaw, 0.85f - 0.6f * Smooth((du - 7f) / 1.5f) * (1f - Smooth((du - LightsU) / 1f)), Smooth((turn - 0.6f) / 0.4f) * dShade);
             soft = false;
         }
 
@@ -2044,15 +2370,19 @@ namespace DuskDrift
         void DriveDust(float tod, float gy0)
         {
             Color d = Pal(duneFar, tod);
+            soft = true;
             for (int i = 0; i < 18; i++)
             {
-                float age = i * 0.07f, tt = t - age;
+                float slot = Mathf.Floor(t / 0.07f) - i, tt = slot * 0.07f, age = t - tt;                // every puff is left where the car was, so it falls behind as the camera follows
                 if (tt < 32.3f) break;
-                float k = DriveK(tt);
-                float px, py; DrivePoint(k, gy0, out px, out py);
-                float f = age / 1.3f, sz = (3f + f * 9f) * (0.4f + 0.6f * k);
-                Rc(px - sz / 2f + Hs(i * 3.1f) * 3f * k, py - 2f * k - f * 8f * k - sz / 2f, sz, sz, A(d, 0.5f * (1f - f)));
+                float at = CamDist(tt - 32f) + CarGap(tt - 32f), speed = (CamDist(tt - 31.95f) + CarGap(tt - 31.95f) - at) / 0.05f;
+                float depth = 1f + at - camDist;
+                if (depth < 0.45f) continue;
+                float k = 1f / depth, f = age / 1.3f, sz = (3f + f * 12f) * k;
+                float px = RoadX(k) + (Hs(slot * 3.1f) - 0.5f) * 26f * k, py = VPy + (gy0 - VPy) * k;
+                Rc(px - sz / 2f, py - 2f * k - f * 8f * k - sz / 2f, sz, sz, A(d, 0.42f * (1f - f) * Mathf.Clamp01(speed)));
             }
+            soft = false;
         }
 
         // ---------------- tools that pop out ----------------
@@ -2142,7 +2472,7 @@ namespace DuskDrift
             Color steelDk = Mul(K(0x2b2d44), sh), steel = Mul(K(0x5a6283), sh), steelHi = Mul(K(0x8b94b8), sh), dark = K(0x15101f);
             Color pink = K(0xff3b6b), gold = K(0xffd166), orange = K(0xff8a3a), hazY = Mul(K(0xf5c33a), sh);
             const float PH = 84f, PW = 14f;                                         // pylon height and width
-            float PX = 3f / GateK + 68f + PW / 2f;                                    // the pylons stand just outside the road edges
+            float PX = RoadHW + PW / 2f;                                    // the pylons stand just outside the road edges
 
             // the glow of the arena over the horizon behind it
             if (lit > 0.01f)
@@ -2254,7 +2584,7 @@ namespace DuskDrift
                 // text is not scaled by the zoom, so map its box and font through it by hand
                 float k = zm, zx0 = (bx0 - zfx) * k + zfx, zy0 = (ty0 + 3f - zfy) * k + zfy;
                 int fs = capStyle.fontSize; capStyle.fontSize = Mathf.Max(6, Mathf.RoundToInt(fs * k));
-                Txt("DUSK TOURNAMENT", zx0, zy0, bw * k, 10f * k, capStyle, new Color(1f, 0.88f, 0.5f, (0.55f + 0.45f * lit) * bannerA), 0.4f * k);
+                Txt("DUSK TOURNAMENT", zx0, zy0, bw * k, 10f * k, capStyle, new Color(1f, 0.88f, 0.5f, (0.55f + 0.45f * lit) * bannerA * rcA), 0.4f * k);
                 capStyle.fontSize = fs;
             }
         }
@@ -2341,7 +2671,7 @@ namespace DuskDrift
             if (crowdTex == null) BuildCrowd();
             float T = Time.unscaledTime;
             Color back = Mul(K(0x1c1830), sh), step = Mul(K(0x3a3d5a), sh), stepHi = Mul(K(0x5a6283), sh), roof = Mul(K(0x2b2d44), sh), gold = K(0xffd166);
-            float PXg = 3f / GateK + 68f + 7f;
+            float PXg = RoadHW + 7f;
             for (int side = -1; side <= 1; side += 2)
             {
                 float x0 = side < 0 ? x - PXg - 7f - 8f - CrowdW : x + PXg + 7f + 8f;
@@ -2418,7 +2748,7 @@ namespace DuskDrift
 
         // ---------------- the stadium ----------------
 
-        const float ArenaT = 35.5f;                // story time at which we cut inside the arena
+        const float ArenaT = 35.5f + Trip;               // story time at which we cut inside the arena
         const float BowlK = 0.34f;                 // the bowl stands beyond the gate, with a tunnel on the road
         const int BowlW = 800, BowlH = 170;
         Texture2D bowlTex, farTex, sideTex;
@@ -2483,7 +2813,7 @@ namespace DuskDrift
                     else if (y < top + 4) buf[idx] = (y == top + 2 && (x % 9) < 3) ? lamp : rimDk;
                 }
             }
-            bowlTex = new Texture2D(BowlW, BowlH, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            bowlTex = new Texture2D(BowlW, BowlH, TextureFormat.RGBA32, true) { filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp };
             bowlTex.SetPixels32(buf); bowlTex.Apply();
         }
 
