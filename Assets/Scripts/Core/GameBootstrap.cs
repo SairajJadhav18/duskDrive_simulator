@@ -248,14 +248,16 @@ namespace DuskDrift
         {
             if (cut.Busy) return;
             paused = false;
-            var next = (LevelId)(((int)level + 1) % LevelThemes.Count);
-            // a short story card between levels, then the next race
+            bool last = (int)level == LevelThemes.Count - 1, champion = world.Player.Finished && world.Player.FinishPlace == 1;
+            // a short story card between levels, then the next race. The castle is the final: win it and he is the champion, otherwise it is raced again.
             cut.Run(() =>
             {
                 audio.Unbind();
                 if (raceRoot != null) raceRoot.SetActive(false);
-                level = next;
-                cut.PlayCard(next, BuildRace);
+                if (last && champion) { cut.PlayEnding(ShowTitle); return; }
+                if (last) { cut.PlayRematch(BuildRace); return; }
+                level = (LevelId)((int)level + 1);
+                cut.PlayCard(level, BuildRace);
             });
         }
 

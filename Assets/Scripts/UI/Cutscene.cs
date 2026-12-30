@@ -12,7 +12,7 @@ namespace DuskDrift
     /// </summary>
     public class Cutscene : MonoBehaviour
     {
-        enum Mode { None, Intro, Card }
+        enum Mode { None, Intro, Card, Ending }
 
         public const string IntroSeenKey = "DuskDrift.IntroSeen";
         const int VW = 320, VH = 180;
@@ -65,9 +65,20 @@ namespace DuskDrift
         public void PlayCard(LevelId level, System.Action done)
         {
             mode = Mode.Card; t = 0f; prevT = -1f; openedAt = Time.unscaledTime; onDone = done; ending = false; clicked = false;
-            cardLevel = level; typedAll = false;
+            cardLevel = level; typedAll = false; rematch = false;
             GameAudio.PlayMusic(MusicId.Menu);
         }
+
+        /// <summary>He has won the last race: the prize-giving in the arena. He lifts the cup and the other drivers applaud him.</summary>
+        public void PlayEnding(System.Action done)
+        {
+            mode = Mode.Ending; t = 0f; prevT = -1f; openedAt = Time.unscaledTime; onDone = done; ending = false; clicked = false; typedAll = false;
+            GameAudio.PlayMusic(MusicId.Menu);
+        }
+
+        /// <summary>He finished the last race, but not first: the final again.</summary>
+        public void PlayRematch(System.Action done) { PlayCard(LevelId.Castle, done); rematch = true; }
+        bool rematch;
 
         static string[] CardText(LevelId l)
         {
@@ -80,8 +91,8 @@ namespace DuskDrift
                     return new[] { "FINAL ROUND", "THE ENDLESS CASTLE",
                         "Past the last dune, a red castle rises out of the dust. Nobody has ever found its finish line. If he wants to be the best racer in the world, it ends here." };
                 default:
-                    return new[] { "ENCORE", "SUNSET BEACH",
-                        "Nobody beats the best racer twice. The tide is out, the lights are low, and he rolls back onto the grid to prove it again." };
+                    return new[] { "ROUND 1", "SUNSET BEACH",
+                        "Every championship starts somewhere. The tide is out, the lights are low, and nobody on the grid has heard of him yet." };
             }
         }
 
@@ -112,7 +123,7 @@ namespace DuskDrift
                 if (CardsOn) { t = CardsAt; cardU = 0f; }
             }
 
-            if (mode == Mode.Intro) IntroSounds();
+            if (mode == Mode.Intro) IntroSounds(); else if (mode == Mode.Ending) EndingSounds();
 
             bool back = GameInput.BackPressed(), pressed = clicked || GameInput.ConfirmPressed() || back;
             clicked = false;
@@ -127,7 +138,8 @@ namespace DuskDrift
             {
                 if (pressed)
                 {
-                    if (!typedAll) { t = 100f; typedAll = true; }   // first press finishes the typing
+                    if (mode == Mode.Ending && t < LiftAt + 2.2f) { }               // let him lift it first
+                    else if (!typedAll) { t = mode == Mode.Ending ? Mathf.Max(t, 30f) : 100f; typedAll = true; }   // first press finishes the typing
                     else End();
                 }
             }
@@ -257,6 +269,7 @@ namespace DuskDrift
         void Txt(string s, float x, float y, float w, float h, GUIStyle st, Color c, float shadow = 0.7f)
         {
             var r = new Rect(x * sc, y * sc, w * sc, h * sc);
+            GUI.color = Color.white;                                       // Unity multiplies the letters by this, and it still holds the last shape's colour
             st.normal.textColor = new Color(0.04f, 0.01f, 0.08f, 0.9f);
             GUI.Label(new Rect(r.x + sc * shadow, r.y + sc * shadow, r.width, r.height), s, st);
             st.normal.textColor = c;
@@ -286,14 +299,15 @@ namespace DuskDrift
                 Styles();
                 GUI.BeginClip(new Rect(px, py, VW * sc, VH * sc));
                 ox = 0f; oy = 0f;
-                if (mode == Mode.Intro) DrawIntro(); else DrawCard();
+                if (mode == Mode.Intro) DrawIntro(); else if (mode == Mode.Ending) DrawEnding(); else DrawCard();
                 GUI.EndClip();
 
                 // skip hint, blinking gently
                 if (t > 1.5f && !ending)
                 {
                     float b = 0.55f + 0.35f * Mathf.Sin(Time.unscaledTime * 4f);
-                    string h = CardsOn ? "ENTER / SPACE / CLICK: " + (cardU < UpAt(cardIdx) ? "SPEED UP" : "NEXT RIVAL") + "     ESC: SKIP" : mode == Mode.Intro ? "ENTER / SPACE / CLICK: SKIP" : (typedAll || t > 4f ? "ENTER / CLICK: CONTINUE" : "");
+                    string h = CardsOn ? "ENTER / SPACE / CLICK: " + (cardU < UpAt(cardIdx) ? "SPEED UP" : "NEXT RIVAL") + "     ESC: SKIP" : mode == Mode.Intro ? "ENTER / SPACE / CLICK: SKIP" : ((mode == Mode.Ending ? t > LiftAt + 2.2f : typedAll || t > 4f) ? "ENTER / CLICK: CONTINUE" : "");
+                    GUI.color = Color.white;
                     hintStyle.normal.textColor = new Color(1f, 1f, 1f, b);
                     GUI.Label(new Rect(W - px - 326f * sc, H - py - 14f * sc, 320f * sc, 12f * sc), h, hintStyle);
                 }
@@ -1310,7 +1324,7 @@ namespace DuskDrift
             // engine bay with the hood propped open: a dark bay over the hood, an engine inside, the hood plate hinged at the windscreen
             if (p.hood > 0.03f) DrawEngineBay(p);
             // a driver in the window
-            if (p.driver && HeroHd() != null) { texA = Mathf.Clamp01((t - 30.6f) / 0.2f); Cell(HeroHd(), "driver", (t + 100f) % 3.4f < 0.12f ? 1 : 0, carX - 1.5f, carGy - 18f, false, Mathf.Lerp(1f, 0.55f, tod / 2f)); texA = 1f; }
+            if (p.driver && HeroHd() != null) { texA = Mathf.Clamp01((t - 30.6f) / 0.2f); Cell(HeroHd(), "driver", (t + 100f) % 3.4f < 0.12f ? 1 : 0, carX - 1.5f, carGy - 18f + low + idleY, false, Mathf.Lerp(1f, 0.55f, tod / 2f)); texA = 1f; }
             else if (p.driver) { Rc(carX - 1, carGy - 26, 5, 5, K(0xffb594)); Rc(carX - 2, carGy - 28, 7, 3, K(0xf2e44c)); }
 
             // wheels drop in one at a time
@@ -1687,6 +1701,7 @@ namespace DuskDrift
                 if (k < 5) Rc(tx - 3f + k * 0.5f + lean, by + h - 2f + k, 6f - k * 1.3f, 1, paper);
             }
             bubStyle.normal.textColor = new Color(0.1f, 0.07f, 0.16f, a);
+            GUI.color = Color.white;
             GUI.Label(new Rect((bx + 5f) * sc, (by + 3.2f) * sc, (w - 10f) * sc, (h - 4f) * sc), text.Substring(0, n), bubStyle);
             // comic mark above the bubble's corner
             float pop = 1f + 0.12f * Mathf.Sin(age * 14f);
@@ -2168,14 +2183,7 @@ namespace DuskDrift
             float te = t - Trip - Greeting;
             if (te > 39.4f)
             {
-                for (int i = 0; i < 40; i++)
-                {
-                    float tw = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * (1f + Hs(i)) + i);
-                    Rc(Mathf.Round(Hs(i * 3.3f) * VW), Mathf.Round(Hs(i * 8.1f) * VH), 1, 1, new Color(1f, 1f, 1f, 0.15f + 0.4f * tw));
-                }
-                Txt(Typed("ONE DREAM.", te - 39.6f, 14f), 0, 56f, VW, 24f, bigStyle, K(0xfff5dc));
-                Txt(Typed("BEST RACER ON EARTH.", te - 41.0f, 16f), 0, 80f, VW, 24f, bigStyle, K(0xff5c8a));
-                if (te > 43f) Txt("THREE TRACKS. ONE CHAMPION.", 0, 112f, VW, 12f, subStyle, K(0xffd166));
+                ClosingTitle(te - 39.4f);
             }
         }
 
@@ -2768,10 +2776,10 @@ namespace DuskDrift
             float bob = Mathf.Sin(tau * 7f) * 0.35f * k * Mathf.Exp(-tau * 0.7f);              // one soft heave of the springs as he pulls away
             float y = py + Mathf.Lerp(0f, SideDY, high) + bob;
             DriveSprite(px, y, S, yaw, dShade, Smooth((t - 32f) / 0.12f));
-            if (turn < 0.25f)
-            {   // the driver stays in the window until it swings out of sight
-                float a = 1f - Smooth(turn / 0.25f);
-                if (HeroHd() != null) { texA = a; Cell(HeroHd(), "driver", 0, px - 1.5f, gy0 - 15f, false, Mathf.Lerp(1f, 0.55f, tod / 2f)); texA = 1f; }
+            if (turn < 0.16f)
+            {   // the driver stays in the window, which slides along with the body, until it swings out of sight
+                float a = 1f - Smooth(turn / 0.16f); Vector2 win = OnCar(0f, 0f, S, yaw, -0.8f, 1f, 0.05f) - OnCar(0f, 0f, S, 90f, -0.8f, 1f, 0.05f);
+                if (HeroHd() != null) { texA = a; Cell(HeroHd(), "driver", 0, px - 1.5f - SideDX + win.x, gy0 - 15f + win.y + y - py - SideDY, false, Mathf.Lerp(1f, 0.55f, tod / 2f)); texA = 1f; }
                 else { Rc(px - 1f, gy0 - 23f, 5f, 5f, A(K(0xffb594), a)); Rc(px - 2f, gy0 - 25f, 7f, 3f, A(K(0xf2e44c), a)); }
             }
             if (dShade > 0.3f) RearFx(px, y, S, yaw, 0.85f, Smooth((turn - 0.6f) / 0.4f) * dShade);
@@ -3847,11 +3855,241 @@ namespace DuskDrift
             Plane(tt - PlaneIn);                                     // in front of it all, so nothing covers the words
         }
 
+        // ---------------- the closing title: down the road into the sunset ----------------
+
+        /// <summary>The last picture of the intro: he drives away into a huge low sun, with the three tracks waiting on the horizon. u = seconds since it began.</summary>
+        void ClosingTitle(float u)
+        {
+            const float HZ = 112f; float T = Time.unscaledTime;
+            Color c0 = K(0x140a30), c1 = K(0x5a1c5e), c2 = K(0xd8385e), c3 = K(0xff9a4a);
+            for (int i = 0; i < 28; i++)
+            {   // the evening sky, in bands
+                float f = i / 27f; Color c = f < 0.4f ? Color.Lerp(c0, c1, f / 0.4f) : (f < 0.78f ? Color.Lerp(c1, c2, (f - 0.4f) / 0.38f) : Color.Lerp(c2, c3, (f - 0.78f) / 0.22f));
+                Rc(0, i * 4f, VW, 4, c);
+            }
+            for (int i = 0; i < 46; i++)
+            {   // the first stars, only high up
+                float sy = Mathf.Round(Hs(i * 8.1f) * 44f), tw = 0.5f + 0.5f * Mathf.Sin(T * (1f + Hs(i)) + i);
+                Rc(Mathf.Round(Hs(i * 3.3f) * VW), sy, 1, 1, new Color(1f, 0.95f, 0.9f, (0.25f + 0.5f * tw) * (1f - sy / 50f)));
+            }
+            // the sun, half set, cut by the haze
+            float sunY = HZ - 8f + 1.2f * Mathf.Min(u, 6f) * 0.5f; const float R = 34f;
+            for (int i = 5; i > 0; i--) Disc(160f, sunY, R + i * 5f, new Color(1f, 0.62f, 0.32f, 0.06f));
+            for (int j = -34; j < 34; j++)
+            {
+                float hw = Mathf.Sqrt(R * R - (j + 0.5f) * (j + 0.5f)), y = sunY + j; if (y >= HZ) break;
+                if (j > -10 && ((j + 10) % 7) < (j + 10) / 9) continue;
+                Rc(160f - Mathf.Round(hw), y, Mathf.Round(hw) * 2f, 1, Color.Lerp(K(0xfff3b0), K(0xff6a4a), (j + 34f) / 60f));
+            }
+            for (int i = 0; i < 6; i++)
+            {   // long thin clouds, lit from below
+                float w = 46f + 40f * Hs(i * 2.9f), x = (Hs(i * 7.3f) * 420f + T * (1.2f + i * 0.3f)) % 420f - 70f, y = 58f + i * 8f;
+                Rc(x, y, w, 2, new Color(0.42f, 0.13f, 0.38f, 0.75f)); Rc(x + 6f, y - 1f, w * 0.6f, 1, new Color(0.42f, 0.13f, 0.38f, 0.75f)); Rc(x + 3f, y + 2f, w * 0.8f, 1, K(0xff9a6a, 0.8f));
+            }
+            // far away, what is waiting for him: the beach on the left, the dunes, the castle on the right
+            Color far = K(0x6e2458), mid = K(0x481a4a), near = K(0x241034);
+            for (int x = 0; x < 320; x += 2)
+            {
+                float h = 5f + 4f * Mathf.Sin(x * 0.021f + 1f) + 3f * Mathf.Sin(x * 0.05f); if (x < 84) h *= Smooth((x - 40f) / 44f); h = Mathf.Round(h);
+                if (h > 0f) { Rc(x, HZ - h, 2, h, far); Rc(x, HZ - h, 2, 1, K(0xc24a6a)); }
+            }
+            Rc(0, HZ - 3f, 74, 3, K(0x8a3a78)); for (int i = 0; i < 9; i++) Rc((i * 17f + T * 3f) % 72f, HZ - 2f - i % 2, 5, 1, K(0xffb07a, 0.8f));      // the sea
+            for (int i = 0; i < 4; i++)
+            {   // palms
+                float x = 10f + i * 17f, h = 17f + 5f * Hs(i * 3.1f), top = HZ - h;
+                for (int j = 0; j < (int)h; j++) Rc(x + Mathf.Round(2f * Mathf.Pow(j / h, 2f)), HZ - j - 1f, 1.4f, 1, mid);
+                for (int k = -3; k <= 3; k++) if (k != 0) for (int j = 0; j < 6; j++) Rc(x + 2f + Mathf.Sign(k) * j * (0.7f + 0.2f * (3 - Mathf.Abs(k))), top + j * j * 0.06f * Mathf.Abs(k) - (3 - Mathf.Abs(k)) + Mathf.Sin(T * 1.6f + i) * 0.3f, 1.6f, 1, mid);
+            }
+            {   // the red castle
+                Color w = K(0x3e1238), l = K(0xffc85a);
+                Rc(244f, HZ - 13f, 62, 13, w); for (int i = 0; i < 8; i++) Rc(244f + i * 8f, HZ - 16f, 5, 3, w);
+                float[] tx = { 240f, 258f, 273f, 290f, 304f }, th = { 22f, 31f, 43f, 28f, 20f };
+                for (int i = 0; i < 5; i++)
+                {
+                    Rc(tx[i], HZ - th[i], 9, th[i], w);
+                    for (int j = 0; j < 7; j++) Rc(tx[i] - 2f + j, HZ - th[i] - j, 13f - 2f * j, 1, w);                     // roofs that sweep out over the walls
+                    Rc(tx[i] - 3f, HZ - th[i], 15, 1, K(0x8a2440)); if (i == 2) Rc(tx[i] - 2f, HZ - 28f, 13, 1, K(0x8a2440));
+                    Rc(tx[i] + 3f, HZ - th[i] + 5f, 2, 3, A(l, 0.7f + 0.3f * Mathf.Sin(T * 2f + i * 2f)));
+                }
+                for (int i = 0; i < 5; i++) Rc(250f + i * 11f, HZ - 8f, 2, 3, A(l, 0.6f + 0.3f * Mathf.Sin(T * 2.3f + i)));
+            }
+            // the ground and the road, rolling towards us
+            for (float y = HZ; y < VH; y += 1f)
+            {
+                float k = (y - HZ + 1f) / (VH - HZ), hw = 3f + 118f * k, z = 5f / k + T * 11f; bool odd = ((int)Mathf.Floor(z * 0.5f) & 1) == 0;
+                Rc(0, y, VW, 1, Color.Lerp(odd ? K(0x7a2a56) : K(0x6e2450), odd ? K(0x2c1238) : K(0x27102f), Mathf.Pow(k, 0.55f)));
+                Rc(160f - hw, y, hw * 2f, 1, Color.Lerp(K(0x8e3a58), K(0x1e1830), Mathf.Pow(k, 0.4f)));
+                Rc(160f - hw * 0.34f, y, hw * 0.68f, 1, new Color(1f, 0.55f, 0.35f, 0.26f * (1f - k)));                            // the sun on the asphalt
+                float e = Mathf.Max(1f, hw * 0.05f); Color ec = odd ? K(0xff5c8a) : K(0xffe0d0); Rc(160f - hw, y, e, 1, ec); Rc(160f + hw - e, y, e, 1, ec);
+                if ((z * 0.5f) % 1f < 0.5f) { float dw = Mathf.Max(0.6f, hw * 0.035f); Rc(160f - dw / 2f, y, dw, 1, K(0xffd166)); }
+            }
+            Rc(0, HZ, VW, 1, K(0xffb27a, 0.8f));
+            // cacti and lamp posts rush past on both sides
+            for (int i = 13; i >= 0; i--)
+            {
+                float d = ((i * 1.5f - T * 2.2f) % 21f + 21f) % 21f + 0.5f, k = 0.5f / d; if (k < 0.024f) continue;
+                int id = i; float sd = (id & 1) == 0 ? -1f : 1f, y = HZ + 68f * k, x = 160f + sd * (3f + 118f * k + (26f + 34f * Hs(id * 3.7f)) * k), h = (id % 3 == 0 ? 74f : 40f) * k, a = Mathf.Clamp01((k - 0.024f) / 0.02f);
+                Color c = A(Color.Lerp(mid, near, Mathf.Clamp01(k * 3f)), a), rim = K(0xff8a5a, a * 0.9f);
+                soft = true;
+                if (id % 3 == 0) { Rc(x, y - h, 2.4f * k + 0.3f, h, c); Rc(x - (sd > 0 ? 12f * k : 0f), y - h, 14f * k, 2.4f * k + 0.2f, c); float lx = x - sd * 11f * k; for (int g = 3; g > 0; g--) Rc(lx - 2.5f * k * g, y - h + 2f * k - 1.6f * k * (g - 1), 5f * k * g, 5f * k * g, K(0xffe08a, a * (g == 1 ? 1f : 0.16f))); }
+                else
+                {
+                    float w = 8f * k; Rc(x - w / 2f, y - h, w, h, c); Rc(x - w * 1.9f, y - h * 0.62f, w * 1.5f, w * 0.8f, c); Rc(x - w * 1.9f, y - h * 0.86f, w * 0.8f, h * 0.28f, c); Rc(x + w * 0.4f, y - h * 0.48f, w * 1.5f, w * 0.8f, c); Rc(x + w * 1.1f, y - h * 0.74f, w * 0.8f, h * 0.3f, c);
+                    Rc(sd < 0 ? x + w / 2f - w * 0.18f : x - w / 2f, y - h, w * 0.18f, h, rim);
+                }
+                soft = false;
+            }
+            // and him, getting smaller very slowly
+            {
+                float S = DriveS * Mathf.Lerp(0.98f, 0.74f, Smooth(u / 7f)), y = Mathf.Lerp(168f, 152f, Smooth(u / 7f)), x = 160f + 9f * Mathf.Sin(u * 0.7f);
+                soft = true;
+                Rc(x - 40f * S, y - 1f, 80f * S, 3f * S, new Color(0f, 0f, 0f, 0.3f));
+                float bob = Mathf.Sin(T * 13f) * 0.25f; DriveSprite(x, y + bob, S, 4f * Mathf.Cos(u * 0.7f) + 2f, 0.95f); RearFx(x, y + bob, S, 4f * Mathf.Cos(u * 0.7f) + 2f, 0.8f, 1f);
+                for (int i = 0; i < 12; i++)
+                {   // dust off the rear tyres
+                    float q = (T * 1.3f + i / 12f) % 1f, sd = (i & 1) == 0 ? -1f : 1f, sz = (3f + 9f * q) * S * 2f;
+                    Rc(x + sd * (34f * S + 26f * q * S) - sz / 2f, y - 2f - 9f * q * S - sz / 2f + q * 8f, sz, sz, new Color(1f, 0.62f, 0.5f, 0.22f * (1f - q)));
+                }
+                soft = false;
+            }
+            float black = 1f - Smooth(u / 0.7f); if (black > 0.001f) Rc(0, 0, VW, VH, new Color(0.02f, 0.01f, 0.06f, black));
+            // the words, on the dark part of the sky
+            if (u > 0.5f) Txt(Typed("EVERY LEGEND", u - 0.5f, 16f), 0, 7f, VW, 22f, bigStyle, K(0xfff5dc), 0.9f);
+            if (u > 1.4f) Txt(Typed("STARTS IN THE DUST.", u - 1.4f, 17f), 0, 26f, VW, 22f, bigStyle, K(0xffd166), 0.9f);
+            if (u > 3.2f) Txt("THREE TRACKS. ONE CHAMPION.", 0, 49f, VW, 10f, subStyle, new Color(1f, 1f, 1f, Smooth((u - 3.2f) / 0.5f)), 0.6f);
+        }
+
+        // ---------------- the ending: champion ----------------
+
+        const float LiftAt = 2.2f;                                        // when the cup goes up
+        Texture2D champTex, winTex; bool endTried;
+        static readonly float[] winX = { 105f, 215f, 260f, 26f, 65f };       // where each rival stands: the two best on the lower steps, the others on the floor
+        static readonly float[] winY = { 136f, 141f, 150f, 150f, 150f };
+
+        void EndingSounds()
+        {
+            bool At(float a) => prevT < a && t >= a;
+            if (At(LiftAt + 0.3f)) GameAudio.Play(Sfx.Win);
+            if (At(LiftAt)) GameAudio.Play(Sfx.Item, 0.5f);
+            for (int i = 0; i < 5; i++) if (At(LiftAt + 1.5f + i * 1.3f)) GameAudio.Play(i % 2 == 0 ? Sfx.Coin : Sfx.Item, 0.3f);
+        }
+
+        void DrawEnding()
+        {
+            if (farTex == null) BuildArena();
+            if (!endTried) { endTried = true; champTex = LoadArt("Intro/champion", FilterMode.Bilinear); winTex = LoadArt("Intro/rivals_win", FilterMode.Bilinear); }
+            float T = Time.unscaledTime, up = t - LiftAt; zm = 1f; rcA = 1f; texA = 1f; soft = false;
+            Color gold = K(0xffd166), steel = K(0x3a3d5a), steelHi = K(0x8b94b8), dark = K(0x15101f);
+            Rc(0, 0, VW, VH, K(0x0c0818));
+            for (int i = 0; i < 10; i++) Rc(0, i * 4f, VW, 4, new Color(0.35f, 0.12f, 0.35f, 0.2f * (1f - i / 10f)));
+            // fireworks over the roof, once the cup is up
+            for (int i = 0; i < 9 && up > 0.4f; i++)
+            {
+                float period = 2.6f, e = up - 0.4f - i * 0.31f; if (e < 0f) continue; int n = (int)(e / period); e -= n * period; if (e > 1.7f) continue;
+                float bx = 18f + 284f * Hs(i * 5.7f + n * 3.1f), by = 10f + 18f * Hs(i * 2.3f + n * 7.7f), f = e / 1.7f; Color c = new[] { K(0xff3b6b), gold, K(0x3fd0ff), K(0x7ae06a), K(0xc77dff) }[(i + n) % 5];
+                for (int j = 0; j < 26; j++) { float an = j * Mathf.PI * 2f / 26f, d = (j % 2 == 0 ? 25f : 15f) * (1f - Mathf.Exp(-3.2f * e)), sx = bx + Mathf.Cos(an) * d, sy = by + Mathf.Sin(an) * d + 7f * e * e; if (sy < 42f) Rc(sx, sy, 1.6f, 1.6f, A(Color.Lerp(Color.white, c, Mathf.Clamp01(e * 4f)), Mathf.Pow(1f - f, 0.8f))); }
+            }
+            // the stand behind them, closer than in the intro, and the roof rim
+            Tex(farTex, -40f, 42f, 400f, 90f, new Rect(0f, 0f, 1f, 1f), 0.85f);
+            Rc(0, 36f, VW, 7, K(0x2b2d44)); Rc(0, 36f, VW, 1, steelHi);
+            for (int i = 0; i < 40; i++) Rc(3f + i * 8f, 38f, 3, 3, A(gold, 0.55f + 0.45f * Mathf.Sin(T * 5f - i * 0.8f)));
+            for (int i = 0; i < 26; i++)
+            {   // camera flashes in the stand
+                float ph = Mathf.Floor(T * 8f + i * 1.9f), h = Hs(ph * 1.3f + i * 7f); if (h > (up > 0f ? 0.6f : 0.25f)) continue;
+                float fx = Hs(ph + i * 3f) * VW, fy = 48f + Hs(ph * 2.1f + i) * 62f; Rc(fx - 1f, fy - 1f, 3, 3, A(Color.white, 0.8f)); Rc(fx - 3f, fy, 7, 1, A(Color.white, 0.4f)); Rc(fx, fy - 3f, 1, 7, A(Color.white, 0.4f));
+            }
+            // beams that swing in to him
+            soft = true;
+            for (int b = 0; b < 6; b++)
+            {
+                float lx = 20f + b * 56f, aim = Mathf.Lerp(lx + 50f * Mathf.Sin(T * 0.9f + b * 1.7f), 160f, 0.35f + 0.55f * Smooth(up / 0.7f)); Color bc = b % 2 == 0 ? K(0xfff0c0) : K(0xffa0c8);
+                for (int j = 0; j < 36; j++) { float q = j / 36f, w = 3f + 24f * q; Rc(Mathf.Lerp(lx, aim, q) - w / 2f, 42f + j * 3f, w, 3f, A(bc, 0.075f * (1f - 0.4f * q))); }
+            }
+            soft = false;
+            // the floor, with the chequered line running across it
+            Rc(0, 128f, VW, 52, K(0x221a34)); Rc(0, 128f, VW, 1, steelHi);
+            for (int j = 0; j < 8; j++) Rc(0, 129f + j * 3f, VW, 3, new Color(0.5f, 0.35f, 0.6f, 0.12f * (1f - j / 8f)));
+            for (int i = 0; i < 40; i++) for (int j = 0; j < 2; j++) Rc(i * 8f, 152f + j * 4f, 8, 4, ((i + j) & 1) == 0 ? K(0xd8d4e6) : K(0x120e1e));
+            // the podium: 2, 1, 3
+            void Step(float cx, float top, float w, Color col, string no)
+            {
+                Rc(cx - w / 2f, top, w, 152f - top, steel); Rc(cx - w / 2f, top, 1, 152f - top, steelHi); Rc(cx + w / 2f - 1f, top, 1, 152f - top, dark);
+                Rc(cx - w / 2f - 1f, top, w + 2f, 2, Color.Lerp(col, Color.white, 0.5f)); Rc(cx - w / 2f - 1f, top + 2f, w + 2f, 1, col); Rc(cx - w / 2f, top + 3f, w, 1, new Color(0f, 0f, 0f, 0.35f));
+                float d = no == "1" ? 3f : 1.6f; Dots(no, cx, top + (152f - top) / 2f - d * 2f, d, 1f, no == "1" ? gold : Color.white);
+            }
+            Step(105f, 136f, 42f, K(rivalCol[0]), "2"); Step(215f, 141f, 42f, K(rivalCol[1]), "3"); Step(160f, 124f, 66f, gold, "1");
+            for (int i = 0; i < 8; i++) Rc(130f + i * 8f, 126.5f, 2, 1.4f, A(K(0xfff6d0), 0.6f + 0.4f * Mathf.Sin(T * 6f + i)));
+
+            // the five others: they clap, and when the cup goes up they cheer, one after the other
+            const float P = 1f / 6f;                                         // both sheets are dot for dot at 1080p
+            bool dot = Mathf.Abs(sc * P - 1f) < 0.012f;
+            if (winTex != null)
+            {
+                winTex.filterMode = dot ? FilterMode.Point : FilterMode.Bilinear;
+                int[] back = { 0, 1, 4, 2, 3 };
+                foreach (int r in back)
+                {
+                    float q = up - 0.25f - r * 0.12f, x = winX[r], y = winY[r]; bool cheer = q > 0f && (q < 2.6f || (q + r * 1.9f) % 6.5f < 1.7f); float hop = 0f; int f;
+                    if (cheer) { float ph = (T * 2.1f + r * 0.23f) % 1f; hop = Mathf.Abs(Mathf.Sin(ph * Mathf.PI)) * 4f; f = hop > 2f ? 4 : 3; }
+                    else { float ph = (T * (3.1f + r * 0.17f) + r * 0.37f) % 1f; f = ph < 0.5f ? 0 : (((int)(T * 0.7f + r * 1.3f)) % 3 == 0 ? 2 : 1); }
+                    Rc(x - 11f, y - 0.5f, 22, 2, new Color(0f, 0f, 0f, 0.3f));
+                    Tex(winTex, x - 99f * P, y - 378f * P - hop, 198f * P, 387f * P, new Rect(f / 5f, 1f - (r + 1) / 5f, 0.2f, 0.2f), 1f);
+                }
+            }
+            // light bursts out from behind the cup
+            float cupX = 162.5f, cupY = 57f;
+            if (up > 0.3f)
+            {
+                float g = Smooth((up - 0.3f) / 0.5f); soft = true;
+                for (int i = 0; i < 14; i++)
+                {
+                    float an = i * Mathf.PI * 2f / 14f + T * 0.25f, ca = Mathf.Cos(an), sa = Mathf.Sin(an);
+                    for (int j = 2; j < 13; j++) { float d = j * 3.4f * g, w = 1f + j * 0.5f; Rc(cupX + ca * d - w / 2f, cupY + sa * d - w / 2f, w, w, A(K(0xffe9a0), 0.3f * g * (1f - j / 13f))); }
+                }
+                soft = false;
+            }
+            // him
+            if (champTex != null)
+            {
+                int f = up < 0f ? ((int)(T * 1.6f) & 1) : (up < 0.44f ? 2 + (int)(up / 0.11f) : 6 + (int)((up - 0.44f) * 7f) % 6);
+                float hop = up > 0.44f && up < 3f ? Mathf.Abs(Mathf.Sin((up - 0.44f) * 5f)) * 3f * (1f - (up - 0.44f) / 2.56f) : 0f;
+                champTex.filterMode = dot ? FilterMode.Point : FilterMode.Bilinear;
+                Rc(149f, 123.5f, 22, 1.5f, new Color(0f, 0f, 0f, 0.35f));
+                Tex(champTex, 160f - 135f * P, 124.5f - 450f * P - hop, 270f * P, 468f * P, new Rect(f % 6 / 6f, f < 6 ? 0.5f : 0f, 1f / 6f, 0.5f), 1f);
+                if (up > 0.44f) for (int i = 0; i < 4; i++)
+                {   // glints on the cup
+                    float q = (T * 0.8f + i * 0.27f) % 1f, sz = 4f * Mathf.Sin(q * Mathf.PI), gx = cupX + (Hs(i * 3.3f + Mathf.Floor(T * 0.8f + i * 0.27f)) - 0.5f) * 16f, gy = cupY - 6f + Hs(i * 5.1f + Mathf.Floor(T * 0.8f + i * 0.27f)) * 14f;
+                    Rc(gx - sz, gy - 0.4f, sz * 2f, 0.8f, A(Color.white, 0.95f)); Rc(gx - 0.4f, gy - sz, 0.8f, sz * 2f, A(Color.white, 0.95f));
+                }
+            }
+            // confetti
+            if (up > 0.2f) for (int i = 0; i < 110; i++)
+            {
+                float h = Hs(i * 1.7f), h2 = Hs(i * 4.1f + 3f), sp = 26f + h * 26f, fall = (up - 0.2f) * sp - h2 * 170f; if (fall < 0f) continue;
+                float cy = fall % 186f - 6f, w = 0.6f + 1.9f * Mathf.Abs(Mathf.Sin(T * 5f + i));
+                Rc(Hs(i * 9.3f) * VW + Mathf.Sin(T * 2f + i) * 5f, cy, w, 2.6f, A(new[] { K(0xff3b6b), gold, K(0x3fd0ff), Color.white, K(0x7ae06a), K(0xc77dff) }[i % 6], 0.92f));
+            }
+            if (up > 0.3f && up < 0.75f) Rc(0, 0, VW, VH, new Color(1f, 1f, 0.92f, 0.5f * (1f - (up - 0.3f) / 0.45f)));                // one flash as it goes up
+            // the words
+            float wa = Smooth((up - 0.9f) / 0.4f);
+            if (wa > 0f)
+            {
+                Rc(0, 0, VW, 34f * wa, new Color(0.04f, 0.02f, 0.1f, 0.5f)); Rc(0, 34f * wa, VW, 1, gold);
+                Rc(0, VH - 22f * wa, VW, 22f, new Color(0.04f, 0.02f, 0.1f, 0.84f)); Rc(0, VH - 22f * wa, VW, 1, gold);
+                Txt("WORLD CHAMPION", 0, 2f, VW, 22f, bigStyle, A(gold, wa), 0.9f);
+                Txt("WINNER OF THE DUSK TOURNAMENT", 0, 22.5f, VW, 10f, subStyle, new Color(1f, 1f, 1f, wa), 0.6f);
+                const string end = "From a wreck in the sand to the top of the world. They all know his name now.";
+                float ta = up - 1.5f; if (ta > 0f) Txt(Typed(end, ta, 30f), 12f, VH - 18.5f, VW - 24f, 10f, subStyle, new Color(1f, 0.97f, 0.88f), 0.6f);
+                typedAll = typedAll || ta * 30f >= end.Length;
+            }
+            float black = 1f - Smooth(t / 0.7f); if (black > 0.001f) Rc(0, 0, VW, VH, new Color(0.02f, 0.01f, 0.06f, black));
+        }
+
         // ---------------- story cards ----------------
 
         void DrawCard()
         {
-            var lines = CardText(cardLevel);
+            var lines = rematch ? new[] { "FINAL ROUND, AGAIN", "THE ENDLESS CASTLE", "So close. But the cup only goes to the driver who crosses that line first. He wipes the dust off the glass and rolls back onto the grid." } : CardText(cardLevel);
             float tod = cardLevel == LevelId.Sand ? 0.9f : (cardLevel == LevelId.Castle ? 1.8f : 1.2f);
 
             // backdrop: the level's sky, scrolling dunes, a road, and the finished car driving across

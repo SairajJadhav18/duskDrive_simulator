@@ -104,10 +104,12 @@ def hat(fig, P):
     fig.part(blob([(-6.3, -1.9), (0, -1.2), (6.3, -1.9), (6.4, .3), (0, 1), (-6.4, .3)]), (0xd8322c, 0x8a1c26, 0xff6a50), .7, .3)
     fig.part(blob([(-11.5, .6), (-6, -.6), (0, -.1), (6, -.6), (11.5, .6), (6, 2.2), (0, 2.6), (-6, 2.2)]), m, .9, .45, inside=lambda: [fig.line([(-10, .5 + j * .5), (0, 1.0 + j * .5), (10, .5 + j * .5)], m[1], .22) for j in range(3)])
 
+WINDOW = [(-10.6, -7.9), (.7, -7.9), (7.0, -1.9), (6.4, -1.4), (-10.6, -1.4)]      # the glass of the side window in car.bytes, seen from the cell's origin
 def driver(fig, P):
-    """what shows of him through the car's window: small, from the shoulders up, hands on the wheel"""
-    fig.c.save(); fig.c.scale(.62, .62); q = dict(hip=(-3, 14), lean=4, hn=(12, 6), hf=(12, 5), handn='fist', handf='fist', mood='glad', mouth='smile', spread=.6, sway=14, near=(20, 14), far=(20, 14), eye=P['e'])
-    fig.c.clipRect(skia.Rect.MakeLTRB(-60, -60, 60, 3.2)); draw(fig, q); fig.c.restore()
+    """what shows of him through the car's side window; nothing may reach past the glass, so he is cut to its shape"""
+    c = fig.c; c.save(); w = skia.Path(); w.addPoly([skia.Point(*q) for q in WINDOW], True); c.clipPath(w, doAntiAlias=True)
+    c.translate(-3.0, .1); c.scale(.47, .47); q = dict(hip=(-3, 14), lean=4, hn=(12, 6), hf=(12, 5), handn='fist', handf='fist', mood='glad', mouth='smile', spread=.6, sway=14, near=(20, 14), far=(20, 14), eye=P['e'])
+    draw(fig, q); c.restore()
 
 def frames(sheet):
     r = lambda n, f, *a: [(n, f(i, *a)) for i in range(a[0] if a else 1)]
