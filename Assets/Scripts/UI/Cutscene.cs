@@ -1628,7 +1628,7 @@ namespace DuskDrift
         {
             new SayLine(3.1f, 3.7f, "Huh! Where am I? I was sleeping in my cozy bed, getting ready for college.", '?'),
             new SayLine(6.9f, 3.4f, "What place is this, and why am I in the middle of a scorching desert?", '?'),
-            new SayLine(10.4f, 2.5f, "Where are my parents... and my siblings?", 'd'),
+            new SayLine(10.4f, 2.5f, "Where is my family?", 'd'),
         };
         // story time
         static readonly SayLine[] storyLines =
