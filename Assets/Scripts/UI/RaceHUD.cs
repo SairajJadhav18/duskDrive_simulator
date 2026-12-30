@@ -249,8 +249,8 @@ namespace DuskDrift
                 Label(new Rect(0f, H * 0.30f, W, 60f * s), "ROAD WORKS AHEAD", center, new Color(1f, 0.78f, 0.12f));
 
             // ---- trick keys, shown while the car is flying ----
-            if (p.Airborne && !p.Finished && p.TrickKind == Racer.Trick.None)
-                Label(new Rect(0f, H * 0.30f, W, 60f * s), "Q SPIN   ·   E BARREL ROLL   ·   C SIDE TILT", center, new Color(1f, 0.95f, 0.5f));
+            if (p.Airborne && !p.Finished)
+                TrickCards(W, H, p);
 
             // ---- road signs that pop up before a tunnel or the big jump ----
             if (!countdown && !p.Finished && !p.Airborne && world.CurrentPhase == RaceWorld.Phase.Racing)
@@ -316,6 +316,59 @@ namespace DuskDrift
         /// <summary>A vintage marquee road sign: a glowing cream diamond board on two posts, a rim of bulbs whose lights chase round it,
         /// the hazard's name in neon letters in red discs along the top, a starburst above and "AHEAD" in big red letters.
         /// It pops in with a bounce; only the bulbs move, so the words stay steady and easy to read at speed.</summary>
+        // ---------------- air tricks: one card per move, with its picture and key ----------------
+
+        static readonly string[] TrickName = { "", "SPIN", "BARREL ROLL", "SIDE TILT" };
+        static readonly string[] TrickKey = { "", "Q", "E", "C" };
+        static readonly string[] TrickHint = { "", "Flat spin", "Full roll", "Lean over" };
+
+        /// <summary>While the car hangs at the top of the jump: three cards to choose from. Once a trick is on: just that card.</summary>
+        void TrickCards(float W, float H, Racer p)
+        {
+            bool choosing = p.Hovering;
+            if (!choosing && p.TrickKind == Racer.Trick.None) return;
+            float cw = 210f * s, ch = 270f * s, gap = 26f * s;
+            int first = choosing ? 1 : (int)p.TrickKind, last = choosing ? 3 : first;
+            int count = last - first + 1;
+            float total = count * cw + (count - 1) * gap, x0 = (W - total) * 0.5f, y0 = H * (choosing ? 0.2f : 0.17f);
+            if (choosing)
+            {
+                float pulse = 0.8f + 0.2f * Mathf.Sin(Time.unscaledTime * 6f);
+                Label(new Rect(0f, y0 - 70f * s, W, 60f * s), "CHOOSE YOUR TRICK", big2(), new Color(1f, 0.95f, 0.5f, pulse));
+            }
+            for (int t = first; t <= last; t++)
+            {
+                var r = new Rect(x0 + (t - first) * (cw + gap), y0, cw, ch);
+                float done = choosing ? 0f : p.TrickT;
+                Color accent = t == 1 ? TrickArt.Spin : t == 2 ? TrickArt.Roll : TrickArt.Tilt;
+                UiKit.Panel(r, s);
+                // picture: arrows behind, the car doing the move in front
+                var pic = new Rect(r.x + cw * 0.12f, r.y + 14f * s, cw * 0.76f, cw * 0.76f);
+                Draw(pic, T("trickArrows" + t, () => t == 1 ? TrickArt.SpinArrows() : t == 2 ? TrickArt.RollArrow() : TrickArt.TiltArrows()), new Color(1f, 1f, 1f, 0.9f));
+                var car = new Rect(pic.x + pic.width * 0.2f, pic.y + pic.height * 0.2f, pic.width * 0.6f, pic.height * 0.6f);
+                float ang = 0f, tt = Time.unscaledTime;
+                if (choosing) ang = t == 1 ? tt * 160f : t == 2 ? tt * 200f : Mathf.Sin(tt * 3.2f) * 28f;
+                else ang = t == 3 ? -p.TrickDir * 28f * Mathf.Sin(Mathf.PI * done) : -p.TrickDir * 360f * done;
+                var oldM = GUI.matrix;
+                GUIUtility.RotateAroundPivot(ang, car.center);
+                Draw(car, T(t == 1 ? "trickTop" : "trickRear", () => t == 1 ? TrickArt.CarTop() : TrickArt.CarRear()), Color.white);
+                GUI.matrix = oldM;
+                Label(new Rect(r.x, r.y + cw * 0.84f, cw, 36f * s), TrickName[t], midC(), Color.white);
+                // the key cap
+                float kc = 54f * s;
+                var cap = new Rect(r.center.x - kc / 2f, r.yMax - kc * 0.62f, kc, kc);
+                Box(new Rect(cap.x - 3f * s, cap.y - 3f * s, cap.width + 6f * s, cap.height + 6f * s), new Color(0.05f, 0.06f, 0.1f));
+                Box(cap, accent);
+                Label(cap, TrickKey[t], midC(), new Color(0.05f, 0.06f, 0.1f));
+            }
+            if (choosing)
+                Label(new Rect(0f, y0 + ch + 40f * s, W, 40f * s), "Press the key to go", tiny2(), new Color(1f, 1f, 1f, 0.85f));
+        }
+
+        GUIStyle big2() => new GUIStyle(huge) { fontSize = Mathf.RoundToInt(huge.fontSize * 0.55f), alignment = TextAnchor.MiddleCenter };
+        GUIStyle midC() => new GUIStyle(mid) { alignment = TextAnchor.MiddleCenter };
+        GUIStyle tiny2() => new GUIStyle(center);
+
         void WarningSign(float W, float H, string word, string note)
         {
             signTime += Time.unscaledDeltaTime;
