@@ -229,13 +229,6 @@ namespace DuskDrift
             swapped = false;
         }
 
-        void SetTimeTrial(bool on)
-        {
-            if (TimeTrial == on) return;
-            GameAudio.Play(Sfx.Click);
-            TimeTrial = on;
-        }
-
         void ChangeLevel(int dir) { GameAudio.Play(Sfx.Click); Level = (LevelId)(((int)Level + dir + LevelThemes.Count) % LevelThemes.Count); }
 
         void Update()
@@ -249,7 +242,6 @@ namespace DuskDrift
             if (v != 0) ChangeLevel(v);
             int hot = GameInput.LevelHotkey();
             if (hot >= 0) Level = (LevelId)hot;
-            if (GameInput.ModeTogglePressed()) SetTimeTrial(!TimeTrial);
             if (GameInput.ModelPrevPressed()) ChangeModel(-1);
             if (GameInput.ModelNextPressed()) ChangeModel(1);
             if (GameInput.ConfirmPressed()) { Activate(); return; }
@@ -428,15 +420,8 @@ namespace DuskDrift
             if (trackL) ChangeLevel(-1);
             if (trackR) ChangeLevel(1);
 
-            // ---- top centre: level select or time trial ----
-            float tw = 250f * s, th = 64f * s, tx = Mathf.Max(W * 0.5f - tw - 6f * s, 770f * s), tY = 34f * s;
-            int btnSize = button.fontSize;
-            button.fontSize = Mathf.Max(8, Mathf.RoundToInt(26f * s));      // two words must fit inside the button
-            if (UiKit.Button(new Rect(tx, tY, tw, th), "LEVEL SELECT", button, !TimeTrial ? ButtonSkin.Green : ButtonSkin.Steel, k, Ink, !TimeTrial)) SetTimeTrial(false);
-            if (UiKit.Button(new Rect(tx + tw + 12f * s, tY, tw, th), "TIME TRIAL", button, TimeTrial ? ButtonSkin.Pink : ButtonSkin.Steel, k, Ink, TimeTrial)) SetTimeTrial(true);
-            button.fontSize = btnSize;
-            Label(new Rect(tx, tY + th + 4f * s, tw * 2f + 12f * s, 26f * s), TimeTrial ? "Solo laps against your best ghost. No rivals, no traffic." : "Race five rivals on the track you pick.",
-                new GUIStyle(hint) { alignment = TextAnchor.MiddleCenter }, new Color(1f, 1f, 1f, 0.75f), true);
+            // ---- top centre: a preview of the chosen track ----
+            TrackPanel(W, k);
 
             // ---- under the car: model picker ----
             var models = CarArtCatalog.ForClass(Car);
@@ -557,12 +542,41 @@ namespace DuskDrift
             if (UiKit.Button(sel2, selText, button, selSkin, k, ThemePalette.Hex("#FFF6E5"))) { Activate(); return; }
 
             Label(new Rect(0, H - 34f * s, W, 30f * s),
-                "A/D or click a card: change car  ·  Q/E: change model  ·  W/S: change track  ·  drag: turn the car  ·  T: level select / time trial  ·  ENTER: go" + (CanGoBack ? "  ·  ESC: back" : ""),
+                "A/D or click a card: change car  ·  Q/E: change model  ·  W/S: change track  ·  drag: turn the car  ·  ENTER: go" + (CanGoBack ? "  ·  ESC: back" : ""),
                 hint, new Color(1f, 1f, 1f, 0.7f));
+        }
+
+        /// <summary>Top centre: a still of the chosen track's scenery, its map, difficulty and a short description.</summary>
+        void TrackPanel(float W, float k)
+        {
+            var info = TrackPreview.InfoFor(Level);
+            var pv = TrackPreview.Get(Level);
+            float pw = 600f * s, ph = 262f * s;
+            float px = Mathf.Max(W * 0.5f - pw / 2f, 740f * s), py = 24f * s;
+            UiKit.Panel(new Rect(px, py, pw, ph), k);
+            string mode = TimeTrial ? "TIME TRIAL" : "LEVEL SELECT";
+            Label(new Rect(px + 24f * s, py + 12f * s, pw - 48f * s, 26f * s), "TRACK PREVIEW  ·  " + mode, hint, new Color(1f, 1f, 1f, 0.75f), true);
+            var img = new Rect(px + 20f * s, py + 44f * s, 300f * s, 300f * s * TrackPreview.H / TrackPreview.W);
+            GUI.DrawTexture(img, pv.Scene);
+            float ms = 84f * s;
+            GUI.DrawTexture(new Rect(img.xMax - ms - 6f * s, img.yMax - ms - 6f * s, ms, ms), pv.Map);
+
+            float cx = img.xMax + 18f * s, cw = px + pw - 20f * s - cx;
+            Label(new Rect(cx, py + 44f * s, cw, 30f * s), info.Name, cardName, Accent, true);
+            Color[] diffCol = { new Color(0.45f, 0.9f, 0.4f), new Color(1f, 0.78f, 0.2f), new Color(1f, 0.35f, 0.3f) };
+            float y = py + 80f * s;
+            for (int d = 0; d < 3; d++)
+                Box(new Rect(cx + d * 22f * s, y + 3f * s, 18f * s, 14f * s), d < info.Difficulty ? diffCol[info.Difficulty - 1] : new Color(1f, 1f, 1f, 0.18f));
+            Label(new Rect(cx + 70f * s, y - 3f * s, cw - 70f * s, 26f * s), info.DifficultyName, hint, diffCol[info.Difficulty - 1], true);
+            Label(new Rect(cx, y + 24f * s, cw, 24f * s), info.Laps, hint, Accent, true);
+            var desc = new GUIStyle(blurb) { fontSize = Mathf.Max(8, Mathf.RoundToInt(17f * s)), clipping = TextClipping.Clip };
+            var old = desc.normal.textColor; desc.normal.textColor = new Color(1f, 1f, 1f, 0.85f);
+            GUI.Label(new Rect(cx, y + 52f * s, cw, img.yMax - (y + 52f * s) + 4f * s), info.Description, desc);
         }
 
         void OnDestroy()
         {
+            TrackPreview.Dispose();
             foreach (var o in owned) if (o != null) Destroy(o);
             foreach (var o in carOwned) if (o != null) Destroy(o);
         }

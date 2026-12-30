@@ -75,11 +75,15 @@ namespace DuskDrift
             garage.Init(cam);
             cut = new GameObject("Cutscene").AddComponent<Cutscene>();
             garage.Selected = (c, a, l) => { if (cut.Busy) return; timeTrial = garage.TimeTrial; cut.Run(() => { car = c; carArt = a; level = l; BuildRace(); }); };
-            garage.Back = () => { if (world != null) ShowRace(); else ShowTitle(); };
+            garage.Back = () => { if (world != null) ShowRace(); else cut.Run(ShowTrackScreen); };
 
             menus = new GameObject("Menus").AddComponent<MenuScreens>();
             menus.OnPlay = PlayPressed;
             menus.OnStory = StoryPressed;
+            menus.OnModePicked = tt => { timeTrial = tt; menus.ShowTracks(tt, level); };
+            menus.OnModesBack = () => cut.Run(ShowTitle);
+            menus.OnTrackPicked = l => { level = l; ShowGarage(); };
+            menus.OnTracksBack = () => menus.ShowModes();
             menus.OnQuit = QuitGame;
 
             // The intro plays as soon as the game starts (a press skips it); the main menu appears when it ends
@@ -89,17 +93,27 @@ namespace DuskDrift
             cut.Run(() => cut.PlayIntro(ShowTitle));
         }
 
-        // PLAY: straight to the garage, where you choose between level select (a race) and a time trial. STORY on the title replays the intro.
+        // PLAY: opens the mode screen (level select or time trial), then the garage. STORY on the title replays the intro.
         void PlayPressed()
         {
             if (cut.Busy) return;
-            cut.Run(() => { menus.HideAll(); ShowGarage(); });
+            cut.Run(() => menus.ShowModes());
         }
 
         void StoryPressed()
         {
             if (cut.Busy) return;
             cut.Run(() => { menus.HideAll(); cut.PlayIntro(ShowTitle); });
+        }
+
+        // The track cards (after the mode screen); the garage's back arrow returns here
+        void ShowTrackScreen()
+        {
+            inTitle = true; inGarage = false; paused = false;
+            garage.Hide();
+            if (raceRoot != null) raceRoot.SetActive(false);
+            cam.backgroundColor = ThemePalette.Hex("#1A0B2E");
+            menus.ShowTracks(timeTrial, level);
         }
 
         void ShowTitle()

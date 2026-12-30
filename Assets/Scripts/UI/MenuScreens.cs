@@ -10,9 +10,13 @@ namespace DuskDrift
     /// </summary>
     public class MenuScreens : MonoBehaviour
     {
-        enum Mode { None, Title, Settings, About }
+        enum Mode { None, Title, Modes, Tracks, Settings, About }
 
         public System.Action OnPlay, OnQuit, OnStory;
+        /// <summary>The mode screen picked: true = time trial, false = level select.</summary>
+        public System.Action<bool> OnModePicked;
+        public System.Action OnModesBack, OnTracksBack;
+        public System.Action<LevelId> OnTrackPicked;
 
         /// <summary>True while the title or settings screen is showing.</summary>
         public bool Active => mode != Mode.None;
@@ -23,7 +27,7 @@ namespace DuskDrift
         Mode mode = Mode.None, below = Mode.None;
         System.Action onSettingsClosed;
         System.Action pending;
-        int row, titleRow, activeSlider = -1;
+        int row, titleRow, modeRow, trackRow, activeSlider = -1;
         float openedAt;
 
         GUIStyle nameStyle; float nameStyleFor = -1f;
@@ -36,6 +40,18 @@ namespace DuskDrift
         public void ShowTitle()
         {
             mode = Mode.Title; below = Mode.None; titleRow = 0; openedAt = Time.unscaledTime;
+        }
+
+        /// <summary>The screen between PLAY and the garage: level select (a race) or time trial.</summary>
+        public void ShowModes()
+        {
+            mode = Mode.Modes; below = Mode.None; modeRow = 0; openedAt = Time.unscaledTime;
+        }
+
+        /// <summary>Three picture cards, one per track. Picking one opens the garage.</summary>
+        public void ShowTracks(bool timeTrial, LevelId current)
+        {
+            mode = Mode.Tracks; below = Mode.None; tracksTimeTrial = timeTrial; trackRow = (int)current; openedAt = Time.unscaledTime;
         }
 
         public void HideAll()
@@ -103,6 +119,22 @@ namespace DuskDrift
                 if (GameInput.ConfirmPressed()) ChooseTitle(titleRow);
                 return;
             }
+            if (mode == Mode.Modes)
+            {
+                if (h != 0 || v != 0) modeRow = 1 - modeRow;
+                if (GameInput.BackPressed()) { Defer(() => OnModesBack?.Invoke()); return; }
+                if (GameInput.ConfirmPressed()) PickMode(modeRow);
+                return;
+            }
+            if (mode == Mode.Tracks)
+            {
+                if (h != 0) trackRow = (trackRow + h + 3) % 3;
+                int hot = GameInput.LevelHotkey();
+                if (hot >= 0 && hot < 3) trackRow = hot;
+                if (GameInput.BackPressed()) { Defer(() => OnTracksBack?.Invoke()); return; }
+                if (GameInput.ConfirmPressed()) PickTrack(trackRow);
+                return;
+            }
             if (typingName)
             {
                 // Letters go to the text field; Enter or Esc finish typing, nothing else is read as a menu key.
@@ -123,6 +155,20 @@ namespace DuskDrift
                 else if (row == 5) { nameDraft = GameSettings.DriverName; focusName = true; }
                 else if (row == 3) GameSettings.MouseSteer = !GameSettings.MouseSteer;
             }
+        }
+
+        void PickTrack(int i)
+        {
+            trackRow = i;
+            GameAudio.Play(Sfx.Click);
+            Defer(() => { HideAll(); OnTrackPicked?.Invoke((LevelId)i); });
+        }
+
+        void PickMode(int i)
+        {
+            modeRow = i;
+            GameAudio.Play(Sfx.Click);
+            Defer(() => { HideAll(); OnModePicked?.Invoke(i == 1); });
         }
 
         void ChooseTitle(int i)
@@ -185,7 +231,7 @@ namespace DuskDrift
             Styles();
             float W = Screen.width, H = Screen.height;
             float k = Mathf.Max(1f, Mathf.Round(4f * s));
-            if (mode == Mode.Title || below == Mode.Title) { DrawScene(W, H, k); if (mode == Mode.Title) DrawTitle(W, H, k); }
+            if (mode == Mode.Title || mode == Mode.Modes || mode == Mode.Tracks || below == Mode.Title) { DrawScene(W, H, k); if (mode == Mode.Title) DrawTitle(W, H, k); else if (mode == Mode.Modes) DrawModes(W, H, k); else if (mode == Mode.Tracks) DrawTracks(W, H, k); }
             else Fill(new Rect(0, 0, W, H), new Color(0.02f, 0.01f, 0.06f, 0.78f));   // over a paused race
             if (mode == Mode.Settings)
             {
@@ -209,8 +255,8 @@ namespace DuskDrift
 
         /// <summary>The maker's name and story for the About page. Left empty, the "ABOUT THE MAKER" section is not drawn at all.
         /// Paragraphs are separated by a new line.</summary>
-        public static string MakerName = "";
-        public static string MakerStory = "";
+        public static string MakerName = "Sairaj Jadhav";
+        public static string MakerStory = "Hi, I'm Sairaj Jadhav, a student with an interest in game development. I made Dusk Drift to follow that interest and get hands-on experience building a game.";
 
         void DrawAbout(float W, float H, float k)
         {
@@ -267,6 +313,197 @@ namespace DuskDrift
             var back = new Rect(px + (pw - 420f * s) / 2f, py + ph - 110f * s, 420f * s, 88f * s);
             if (UiKit.Button(back, "BACK", btn, ButtonSkin.Green, k, Cream, true)) CloseAbout();
             UiKit.Embossed(new Rect(px, py + ph + 8f * s, pw, 30f * s), "ENTER or ESC: back", hint, new Color(1f, 1f, 1f, 0.75f), k);
+        }
+
+        // ---- level select or time trial: two bold banners ----
+
+        Texture2D carTex;
+
+        Texture2D RacecarTexture()
+        {
+            if (carTex != null) return carTex;
+            var art = CarArtCatalog.Resolve(CarModel.Racecar, PlayerPrefs.GetString("DuskDrift.CarArt." + CarModel.Racecar, null));
+            int n = CarArtCatalog.RacePx;
+            carTex = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "DuskDrift menu car" };
+            carTex.SetPixels32(CarSpriteBank.RaceFrame(art.Id, 0));
+            carTex.Apply();
+            return carTex;
+        }
+
+        void OnDestroy() { if (carTex != null) Destroy(carTex); }
+
+        /// <summary>A parallelogram leaning right (the top edge is shifted by skew), drawn as thin strips.</summary>
+        static void Slant(Rect r, Color c, float skew)
+        {
+            int n = Mathf.Max(6, Mathf.RoundToInt(r.height / 3f));
+            float h = r.height / n;
+            for (int i = 0; i < n; i++)
+            {
+                float f = 1f - (i + 0.5f) / n;          // 1 at the top
+                Fill(new Rect(r.x + skew * f, r.y + i * h, r.width, h + 1f), c);
+            }
+        }
+
+        static readonly Color Dark = new Color(0.03f, 0.02f, 0.08f);
+
+        void DrawModes(float W, float H, float k)
+        {
+            Fill(new Rect(0, 0, W, H), new Color(0.02f, 0.01f, 0.06f, 0.55f));
+            float t = Time.unscaledTime - openedAt;
+            float slide = EaseOut(Mathf.Clamp01(t / 0.45f));
+            var head = new GUIStyle(bannerStyle) { alignment = TextAnchor.MiddleLeft };
+            float bw = Mathf.Min(1600f * s, W - 120f * s), bh = 300f * s, bx = (W - bw) / 2f;
+            UiKit.Outlined(new Rect(bx, 40f * s - (1f - slide) * 120f * s, bw, 100f * s), "CHOOSE YOUR MODE", head, Gold, new Color(0.25f, 0.10f, 0.05f), 3f * s);
+
+            string[] titles = { "LEVEL SELECT", "TIME TRIAL" };
+            string[] tabs = { "RACE FIVE RIVALS", "SOLO  VS  YOUR GHOST" };
+            string[] about =
+            {
+                "Pick a track and race through traffic.\nCoins, stars and daily challenges.",
+                "Beat your own best time.\nYour fastest run replays as a ghost."
+            };
+            Color[] accent = { new Color(0.40f, 0.85f, 0.35f), new Color(1f, 0.42f, 0.62f) };
+            var tabStyle = new GUIStyle(btn) { fontSize = Mathf.Max(8, Mathf.RoundToInt(26f * s)), alignment = TextAnchor.MiddleLeft };
+            var titleStyle = new GUIStyle(btn) { fontSize = Mathf.Max(8, Mathf.RoundToInt(78f * s)), alignment = TextAnchor.MiddleLeft };
+            var aboutStyle = new GUIStyle(small) { wordWrap = true, alignment = TextAnchor.MiddleLeft, fontSize = Mathf.Max(8, Mathf.RoundToInt(24f * s)) };
+            float stripH = 112f * s;
+            for (int i = 0; i < 2; i++)
+            {
+                float by = 170f * s + i * (bh + 36f * s) + (1f - slide) * (i == 0 ? -1f : 1f) * H * 0.4f;
+                var r = new Rect(bx, by, bw, bh);
+                if (r.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseMove) modeRow = i;
+                bool on = i == modeRow;
+                if (on)
+                {
+                    float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f);
+                    var g = new Color(1f, 0.85f, 0.3f, 0.35f + 0.35f * p);
+                    float e = 6f * s;
+                    Fill(new Rect(r.x - e, r.y - e, r.width + 2 * e, e), g); Fill(new Rect(r.x - e, r.yMax, r.width + 2 * e, e), g);
+                    Fill(new Rect(r.x - e, r.y, e, r.height), g); Fill(new Rect(r.xMax, r.y, e, r.height), g);
+                }
+                // the track's own scenery behind everything
+                var scene = TrackPreview.Get(i == 0 ? LevelId.Beach : LevelId.Castle).Scene;
+                GUI.DrawTextureWithTexCoords(r, scene, new Rect(0f, 0.43f, 1f, 0.34f));
+                // darker to the left, where the words are
+                int steps = 30;
+                for (int q = 0; q < steps; q++)
+                {
+                    float f = q / (float)steps;
+                    Fill(new Rect(r.x + r.width * 0.7f * f, r.y, r.width * 0.7f / steps + 1f, r.height), new Color(Dark.r, Dark.g, Dark.b, 0.78f * (1f - f) * (1f - f)));
+                }
+                if (!on) Fill(r, new Color(0f, 0f, 0f, 0.28f));
+
+                // the car: ours in front; time trial adds a translucent blue ghost behind it
+                var car = RacecarTexture();
+                float cs = 330f * s;
+                float carX = r.xMax - cs - 120f * s, carY = r.yMax - stripH - cs + 70f * s;
+                if (i == 1)
+                {
+                    var old = GUI.color; GUI.color = new Color(0.65f, 0.9f, 1f, 0.45f);
+                    GUI.DrawTexture(new Rect(carX - 150f * s, carY - 14f * s, cs * 0.92f, cs * 0.92f), car);
+                    GUI.color = old;
+                }
+                GUI.DrawTexture(new Rect(carX, carY, cs, cs), car);
+
+                // the dark strip with the title, a slanted tab above it
+                Fill(new Rect(r.x, r.yMax - stripH, r.width, stripH), new Color(Dark.r, Dark.g, Dark.b, 0.92f));
+                Fill(new Rect(r.x, r.yMax - stripH, r.width, 4f * s), accent[i]);
+                var tab = new Rect(r.x + 30f * s, r.yMax - stripH - 50f * s, 470f * s, 50f * s);
+                Slant(tab, accent[i], 26f * s);
+                GUI.Label(new Rect(tab.x + 30f * s, tab.y, tab.width - 30f * s, tab.height), tabs[i], WithColor(tabStyle, Dark));
+                UiKit.Embossed(new Rect(r.x + 40f * s, r.yMax - stripH, 760f * s, stripH), titles[i], titleStyle, Cream, k * 0.8f);
+                GUI.Label(new Rect(r.x + 800f * s, r.yMax - stripH, 460f * s, stripH), about[i], WithColor(aboutStyle, new Color(1f, 1f, 1f, 0.85f)));
+                if (Clicked(r)) PickMode(i);
+            }
+            var back = new Rect(W * 0.5f - 200f * s, 170f * s + 2f * (bh + 36f * s) + 6f * s, 400f * s, 72f * s);
+            if (UiKit.Button(back, "BACK", btn, ButtonSkin.Orange, k, Cream)) Defer(() => OnModesBack?.Invoke());
+            UiKit.Embossed(new Rect(0, H - 50f * s, W, 30f * s), "W/S or A/D or click to choose  ·  ENTER to go  ·  ESC: back", hint, new Color(1f, 1f, 1f, 0.75f), k * 0.5f);
+        }
+
+        static GUIStyle WithColor(GUIStyle st, Color c) { st.normal.textColor = c; return st; }
+
+        static bool Clicked(Rect r)
+        {
+            var e = Event.current;
+            if (e.type == EventType.MouseDown && e.button == 0 && r.Contains(e.mousePosition)) { e.Use(); return true; }
+            return false;
+        }
+
+        // ---- choose a track: three picture cards ----
+
+        bool tracksTimeTrial;
+
+        void DrawTracks(float W, float H, float k)
+        {
+            Fill(new Rect(0, 0, W, H), new Color(0.02f, 0.01f, 0.06f, 0.6f));
+            float t = Time.unscaledTime - openedAt;
+            float slide = EaseOut(Mathf.Clamp01(t / 0.45f));
+            var head = new GUIStyle(bannerStyle) { alignment = TextAnchor.MiddleLeft };
+            float gap = 36f * s;
+            float cw = Mathf.Min(520f * s, (W - 120f * s - 2f * gap) / 3f);
+            float totalW = cw * 3f + gap * 2f, x0 = (W - totalW) / 2f;
+            UiKit.Outlined(new Rect(x0, 40f * s - (1f - slide) * 120f * s, totalW, 100f * s), "CHOOSE A TRACK", head, Gold, new Color(0.25f, 0.10f, 0.05f), 3f * s);
+            var tag = new GUIStyle(btn) { fontSize = Mathf.Max(8, Mathf.RoundToInt(30f * s)), alignment = TextAnchor.MiddleRight };
+            UiKit.Embossed(new Rect(x0, 56f * s - (1f - slide) * 120f * s, totalW, 70f * s), tracksTimeTrial ? "TIME TRIAL" : "LEVEL SELECT", tag, tracksTimeTrial ? new Color(1f, 0.55f, 0.7f) : new Color(0.55f, 0.95f, 0.45f), k * 0.6f);
+
+            float ch = 650f * s, y0 = 170f * s + (1f - slide) * H * 0.4f;
+            var nameStyle = new GUIStyle(btn) { fontSize = Mathf.Max(8, Mathf.RoundToInt(32f * s)) };
+            var descStyle = new GUIStyle(small) { wordWrap = true, alignment = TextAnchor.UpperLeft, fontSize = Mathf.Max(8, Mathf.RoundToInt(21f * s)) };
+            var rowStyle = new GUIStyle(small) { alignment = TextAnchor.MiddleLeft, fontSize = Mathf.Max(8, Mathf.RoundToInt(22f * s)) };
+            Color[] diffCol = { new Color(0.45f, 0.9f, 0.4f), new Color(1f, 0.78f, 0.2f), new Color(1f, 0.35f, 0.3f) };
+            for (int i = 0; i < 3; i++)
+            {
+                var id = (LevelId)i;
+                var info = TrackPreview.InfoFor(id);
+                var pv = TrackPreview.Get(id);
+                var r = new Rect(x0 + i * (cw + gap), y0, cw, ch);
+                if (r.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseMove) trackRow = i;
+                bool on = i == trackRow;
+                if (on)
+                {
+                    float p = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f);
+                    Fill(new Rect(r.x - 10f * s, r.y - 10f * s, r.width + 20f * s, r.height + 20f * s), new Color(1f, 0.85f, 0.3f, 0.22f + 0.22f * p));
+                }
+                UiKit.Panel(r, k);
+                // picture with the track's map in its corner
+                float pad = 22f * s, iw = cw - 2f * pad, ih = iw * TrackPreview.H / TrackPreview.W;
+                var img = new Rect(r.x + pad, r.y + pad, iw, ih);
+                GUI.DrawTexture(img, pv.Scene);
+                float ms = 150f * s;
+                GUI.DrawTexture(new Rect(img.xMax - ms - 8f * s, img.yMax - ms - 8f * s, ms, ms), pv.Map);
+                if (!on) Fill(img, new Color(0f, 0f, 0f, 0.25f));
+                // name on a ribbon across the bottom of the picture
+                var rib = new Rect(r.x + 12f * s, img.yMax - 8f * s, cw - 24f * s, 62f * s);
+                UiKit.Nine(rib, UiKit.ButtonTex(on ? ButtonSkin.Orange : ButtonSkin.Steel), UiArt.ButtonSize, UiArt.ButtonBorder, k, Color.white);
+                float w = nameStyle.CalcSize(new GUIContent(info.Name)).x;
+                int ns = nameStyle.fontSize;
+                if (w > rib.width - 20f * s) nameStyle.fontSize = Mathf.Max(8, Mathf.FloorToInt(ns * (rib.width - 20f * s) / w));
+                UiKit.Embossed(rib, info.Name, nameStyle, Cream, k * 0.5f);
+                nameStyle.fontSize = ns;
+
+                float y = rib.yMax + 14f * s;
+                GUI.Label(new Rect(r.x + pad, y, cw - 2f * pad, 110f * s), info.Description, WithColor(descStyle, new Color(1f, 1f, 1f, 0.88f)));
+                y += 118f * s;
+                // difficulty pips, laps and stars
+                GUI.Label(new Rect(r.x + pad, y, 170f * s, 32f * s), "DIFFICULTY", WithColor(rowStyle, new Color(1f, 1f, 1f, 0.7f)));
+                for (int d = 0; d < 3; d++)
+                    Fill(new Rect(r.x + pad + 175f * s + d * 34f * s, y + 5f * s, 28f * s, 22f * s), d < info.Difficulty ? diffCol[info.Difficulty - 1] : new Color(1f, 1f, 1f, 0.15f));
+                GUI.Label(new Rect(r.x + pad + 290f * s, y, cw - 2f * pad - 290f * s, 32f * s), info.DifficultyName, WithColor(rowStyle, diffCol[info.Difficulty - 1]));
+                y += 38f * s;
+                GUI.Label(new Rect(r.x + pad, y, 170f * s, 32f * s), info.Laps, WithColor(rowStyle, Gold));
+                int stars = Progress.Stars(id);
+                if (!tracksTimeTrial)
+                    for (int st = 0; st < 3; st++)
+                    {
+                        var oldc = GUI.color; GUI.color = st < stars ? Color.white : new Color(0f, 0f, 0f, 0.5f);
+                        GUI.DrawTexture(new Rect(r.xMax - pad - (3 - st) * 36f * s, y, 32f * s, 32f * s), UiKit.Tex("star", ResultsArt.Star));
+                        GUI.color = oldc;
+                    }
+                if (Clicked(r)) PickTrack(i);
+            }
+            var back = new Rect(W * 0.5f - 200f * s, y0 + ch + 30f * s, 400f * s, 72f * s);
+            if (UiKit.Button(back, "BACK", btn, ButtonSkin.Orange, k, Cream)) Defer(() => OnTracksBack?.Invoke());
+            UiKit.Embossed(new Rect(0, H - 50f * s, W, 30f * s), "A/D or click to choose  ·  ENTER to go  ·  ESC: back", hint, new Color(1f, 1f, 1f, 0.75f), k * 0.5f);
         }
 
         // ---- the title ----
