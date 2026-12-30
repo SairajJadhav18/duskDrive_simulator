@@ -2,6 +2,8 @@
 Bakes rival_row.bytes (closer portraits for the roulette), rivals_hd.bytes (podium, six frames each: 0 standing, 1 breathing in, 2 blinking, 3-5 a move of their own; one row per driver)
 and rival_cards.bytes (large portraits for the introduction cards, five side by side). Usage: python3 bake_rivals.py [preview.png]"""
 import math, os, sys
+import numpy as np
+from PIL import ImageFilter
 from figure import *
 from bake_hero import OUT, bleed
 WHITE = (0xfdfaf2, 0xb9b4c6, 0xffffff); BLACK = (0x34304a, 0x1b1830, 0x6a6690)
@@ -219,16 +221,28 @@ def fdraw(R):
 
 BOX = (-22, -78, 24, 2); HD = 3.0                       # 46 x 80 units; 138 x 240 pixels a frame
 CARD = (-15.5, -77.5, 15.5, -35.5); CD = 10.0           # head and shoulders, 310 x 420
-ROW = (-15.5, -77.5, 15.5, -44.5); RD = 14.2            # the same, closer, for the cards running in the row: 440 x 468
+RD = 18.4; ROWTOP = [-76.6, -76.2, -72.6, -73.4, -75.6]            # just the face, big, for the tiles running in the row: 440 x 468, each cut at its own height
+def tile(r, im):
+    """the face on a bright burst in the driver's colour"""
+    ss = 2; w, h = im.size; col = [0x06d6a0, 0x4cc9f0, 0xef476f, 0xffd166, 0xc77dff][r]; c = np.array([col >> 16, col >> 8 & 255, col & 255], float)
+    y, x = np.mgrid[0:h * ss, 0:w * ss] / ss; dx, dy = x - w * .5, y - h * .56
+    d = np.hypot(dx, dy) / h; ray = ((np.arctan2(dy, dx) / (2 * math.pi) * 14 + .25) % 1) < .5
+    lo, hi = c * .62 + np.array([20, 6, 40]) * .38, c * .55 + 255 * .45
+    g = np.where(ray[..., None], hi, c) ; k = np.clip((d - .3) / .55, 0, 1)[..., None]; g = g * (1 - k * .55) + lo * k * .55
+    dots = (np.hypot((x + (y // 13 % 2) * 6.5) % 13 - 6.5, y % 13 - 6.5) < np.clip((y / h - .55) * 11, 0, 5))[..., None]; g = np.where(dots, g * .86, g)
+    bg = Image.fromarray(np.clip(g, 0, 255).astype('uint8')).resize((w, h), Image.BOX).convert('RGBA')
+    a = im.getchannel('A'); rim = a.filter(ImageFilter.MaxFilter(11)).filter(ImageFilter.GaussianBlur(1)); bg.paste((255, 255, 255, 255), (0, 0), rim)      # white cut-out edge, as on the cards
+    bg.alpha_composite(im); return bg.convert('RGB')
 if __name__ == '__main__':
     w, h = int(46 * HD), int(80 * HD); S = Image.new('RGBA', (w * 6, h * 5), (0, 0, 0, 0)); C = Image.new('RGBA', (1550, 420), (0, 0, 0, 0))
     for r, R in enumerate(RIVALS):
         for fr in range(6): S.paste(render(pose(r, fr), HD, BOX, fn=fdraw(R), lw=.55), (fr * w, r * h))
         C.paste(render(pose(r, 0), CD, CARD, fn=fdraw(R)), (r * 310, 0))
     bleed(S).save(OUT + 'rivals_hd.bytes', 'PNG'); bleed(C).save(OUT + 'rival_cards.bytes', 'PNG'); print(S.size, C.size)
-    T = [render(pose(r, 0), RD, ROW, fn=fdraw(R)) for r, R in enumerate(RIVALS)]; L = Image.new('RGBA', (T[0].width * 5, T[0].height), (0, 0, 0, 0))
-    for r, im in enumerate(T): L.paste(im, (r * im.width, 0))
-    bleed(L).save(OUT + 'rival_row.bytes', 'PNG'); print(L.size)
+    FACE = [dict(mouth='smirk', tilt=-4), dict(mouth='open', tilt=5), dict(mouth='grin', tilt=-5), dict(mouth='open', tilt=4), dict(mouth='grin', tilt=5)]      # each with a face of their own
+    T = [render(dict(pose(r, 0), L=((-9.4, -38.4), (-8.4, -30.4), 'relax'), helmet=None, **FACE[r]), RD, (-220 / RD, ROWTOP[r], 220 / RD, ROWTOP[r] + 468 / RD), fn=fdraw(R), lw=.5) for r, R in enumerate(RIVALS)]; L = Image.new('RGB', (T[0].width * 5, T[0].height))
+    for r, im in enumerate(T): L.paste(tile(r, im), (r * im.width, 0))
+    L.save(OUT + 'rival_row.bytes', 'PNG'); print(L.size)
     if len(sys.argv) > 1:
         V = Image.new('RGBA', (1550, 420 + 480), (64, 50, 96, 255)); V.alpha_composite(C, (0, 0))
         for r in range(5):
