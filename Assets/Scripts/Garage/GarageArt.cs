@@ -60,8 +60,8 @@ namespace DuskDrift
             for (int k = 0; k < 2; k++)
             {
                 Color c = k == 0 ? pink : cyan;
-                int y = k == 0 ? 166 : 160;
-                int x0 = k == 0 ? 20 : 180, x1 = k == 0 ? 140 : 300;
+                int y = k == 0 ? 170 : 160;
+                int x0 = k == 0 ? 136 : 196, x1 = k == 0 ? 190 : 300;
                 for (int g = 6; g >= 1; g--) Rect(x0 - g, y - g, x1 + g, y + g, new Color(c.r, c.g, c.b, 0.05f));
                 Rect(x0, y, x1, y + 1, Color.Lerp(c, Color.white, 0.5f));
             }

@@ -399,51 +399,32 @@ namespace DuskDrift
             GUI.Label(badgeRect, spec.type, badge); badge.normal.textColor = old;
             GUI.Label(new Rect(x0 + 4f * s, y0 + 156f * s, 560f * s, 90f * s), spec.blurb, blurb);
 
-            float ty = y0 + 250f * s;
-            Label(new Rect(x0 + 4f * s, ty, 200f * s, 30f * s), "TRACK", hint, new Color(1f, 1f, 1f, 0.7f));
-            var left = new Rect(x0, ty + 34f * s, 56f * s, 56f * s);
-            var right = new Rect(x0 + 470f * s, ty + 34f * s, 56f * s, 56f * s);
-            UiKit.Inset(new Rect(left.xMax + 4f * s, left.y + 2f * s, right.x - left.xMax - 8f * s, left.height - 4f * s), k);
-            bool trackL = UiKit.IconButton(left, Glyph.Left, ButtonSkin.Orange, k);
-            bool trackR = UiKit.IconButton(right, Glyph.Right, ButtonSkin.Orange, k);
-            var theme = LevelThemes.Get(Level);
-            // The name has the whole box to itself (it shrinks to fit); the stars sit on the line below
-            Label(new Rect(left.xMax + 18f * s, left.y, right.x - left.xMax - 36f * s, left.height), theme.name, trackStyle, Ink, true);
-            Label(new Rect(x0 + 4f * s, left.yMax + 6f * s, 520f * s, 30f * s), $"{(int)Level + 1}/3  ·  {TrackBlurb[(int)Level]}", cardType, new Color(1f, 1f, 1f, 0.75f), true);
-            int stars = Progress.Stars(Level);
-            float starY = left.yMax + 40f * s, starS = 28f * s;
-            for (int i = 0; i < 3; i++)
-                DrawStar(new Rect(x0 + 4f * s + i * (starS + 4f * s), starY, starS, starS), i < stars);
-            float starTextX = x0 + 4f * s + 3f * (starS + 4f * s) + 10f * s;
-            Label(new Rect(starTextX, starY - 1f * s, x0 + 530f * s - starTextX, 30f * s),
-                stars >= 3 ? "ALL 3 STARS!" : $"NEXT STAR: {Progress.StarRule(stars + 1).ToUpper()}", cardType, stars >= 3 ? Accent : new Color(1f, 0.9f, 0.5f, 0.9f), true);
-            if (trackL) ChangeLevel(-1);
-            if (trackR) ChangeLevel(1);
+            // ---- left: the chosen track, with its picture, map, difficulty and stars ----
+            TrackPanel(48f * s, 262f * s, k);
 
-            // ---- top centre: a preview of the chosen track ----
-            TrackPanel(W, k);
-
-            // ---- under the car: model picker ----
+            // ---- under the car: model picker (name, body and count on one bar; a lock price on a line below) ----
             var models = CarArtCatalog.ForClass(Car);
             int mi = System.Array.IndexOf(models, ArtId);
-            float mw = 560f * s, mx = W * 0.5f - mw * 0.5f, my = H * 0.745f;
-            var mLeft = new Rect(mx, my, 56f * s, 56f * s);
-            var mRight = new Rect(mx + mw - 56f * s, my, 56f * s, 56f * s);
-            UiKit.Inset(new Rect(mLeft.xMax + 4f * s, my + 2f * s, mRight.x - mLeft.xMax - 8f * s, 52f * s), k);
+            float mw = 560f * s, mx = W * 0.5f - mw * 0.5f, my = H * 0.79f, mh = 48f * s;
+            var mLeft = new Rect(mx, my, mh, mh);
+            var mRight = new Rect(mx + mw - mh, my, mh, mh);
+            UiKit.Inset(new Rect(mLeft.xMax + 4f * s, my + 2f * s, mRight.x - mLeft.xMax - 8f * s, mh - 4f * s), k);
             bool modelL = UiKit.IconButton(mLeft, Glyph.Left, ButtonSkin.Orange, k);
             bool modelR = UiKit.IconButton(mRight, Glyph.Right, ButtonSkin.Orange, k);
             var mid = new GUIStyle(trackStyle) { alignment = TextAnchor.MiddleCenter };
-            // The name and body type fit between the arrows; the count and any lock price go on a small line below
-            Label(new Rect(mLeft.xMax + 12f * s, my + 2f * s, mw - 112f * s - 24f * s, 52f * s), art != null ? $"{art.DisplayName}  ·  {art.Body}" : "", mid, Ink, true);
-            bool modelLocked = !Progress.ModelOwned(Car, ArtId);
-            var sub = new GUIStyle(hint) { alignment = TextAnchor.MiddleCenter };
-            Label(new Rect(mx, my + 58f * s, mw, 24f * s), $"{mi + 1} / {models.Length}" + (modelLocked ? $"   ·   LOCKED  {Progress.ModelPrice(Car, ArtId)} COINS" : ""), sub, modelLocked ? Accent : new Color(1f, 1f, 1f, 0.75f), true);
+            Label(new Rect(mLeft.xMax + 14f * s, my + 2f * s, mw - 2f * mh - 28f * s, mh - 4f * s), art != null ? $"{art.DisplayName}  ·  {art.Body}   {mi + 1}/{models.Length}" : "", mid, Ink, true);
+            if (!Progress.ModelOwned(Car, ArtId))
+            {
+                var lockLine = new GUIStyle(hint) { alignment = TextAnchor.MiddleCenter };
+                Label(new Rect(mx, my + mh + 2f * s, mw, 22f * s), $"LOCKED  ·  {Progress.ModelPrice(Car, ArtId)} COINS", lockLine, Accent, true);
+            }
             if (modelL) ChangeModel(-1);
             if (modelR) ChangeModel(1);
 
             // ---- right: stat sheet ----
-            float pw = 500f * s, px = W - pw - 48f * s, py = 110f * s, rowH = 90f * s;
-            UiKit.Panel(new Rect(px, py, pw, rowH * 5f + 70f * s), k);
+            float pw = 500f * s, px = W - pw - 48f * s, py = 110f * s, rowH = 84f * s;
+            float specsH = rowH * 4f + 172f * s;
+            UiKit.Panel(new Rect(px, py, pw, specsH), k);
             Label(new Rect(px + 46f * s, py + 30f * s, pw, 40f * s), "SPECS", cardName, Accent);
             string[] names = { "SPEED", "BRAKING", "TRACTION", "POWER", "WEIGHT" };
             float[] vals = { spec.SpeedStat, spec.BrakingStat, spec.TractionStat, spec.PowerStat, spec.WeightStat };
@@ -461,8 +442,8 @@ namespace DuskDrift
             Label(new Rect(px + pw - 270f * s, 34f * s, 270f * s, 56f * s), Progress.Wallet.ToString("N0"), rightBig, Accent);
 
             // ---- tune-up ----
-            float uy = py + rowH * 5f + 70f * s + 14f * s;
-            UiKit.Panel(new Rect(px, uy, pw, 232f * s), k);
+            float uy = py + specsH + 14f * s;
+            UiKit.Panel(new Rect(px, uy, pw, 250f * s), k);
             Label(new Rect(px + 46f * s, uy + 24f * s, pw, 34f * s), "TUNE-UP", cardName, Accent);
             if (!Progress.CarOwned(Car))
                 Label(new Rect(px + 46f * s, uy + 80f * s, pw - 92f * s, 100f * s), "Unlock this car to tune it.", blurb, new Color(1f, 1f, 1f, 0.8f));
@@ -473,7 +454,7 @@ namespace DuskDrift
                 {
                     var u = (UpgradeKind)i;
                     int lv = Progress.UpgradeLevel(Car, u);
-                    float ry = uy + 64f * s + i * 54f * s;
+                    float ry = uy + 64f * s + i * 52f * s;
                     Label(new Rect(px + 50f * s, ry, 150f * s, 44f * s), upNames[i], cardName, Ink);
                     for (int pip = 0; pip < Progress.MaxUpgrade; pip++)
                         Box(new Rect(px + 190f * s + pip * 40f * s, ry + 12f * s, 34f * s, 20f * s), pip < lv ? BarColors[3] : new Color(1f, 1f, 1f, 0.15f));
@@ -503,16 +484,16 @@ namespace DuskDrift
             if (Progress.NextUnlock(out string nextName, out int nextPrice))
             {
                 float ny = ly + 252f * s;
-                Label(new Rect(lx + 4f * s, ny, 540f * s, 30f * s), $"NEXT UNLOCK:  {nextName}", cardName, Ink);
+                Label(new Rect(lx + 4f * s, ny, 380f * s, 30f * s), $"NEXT UNLOCK:  {nextName}", cardName, Ink, true);
+                Label(new Rect(lx + 380f * s, ny, 176f * s, 30f * s), $"{Mathf.Min(Progress.Wallet, nextPrice)} / {nextPrice}", rightSmall, Accent, true);
                 UiKit.Inset(new Rect(lx, ny + 36f * s, 560f * s, 40f * s), k);
                 UiKit.Bar(new Rect(lx + 12f * s, ny + 44f * s, 536f * s, 24f * s), Mathf.Clamp01(Progress.Wallet / (float)nextPrice), Accent, k * 0.5f);
-                Label(new Rect(lx, ny + 36f * s, 548f * s, 40f * s), $"{Mathf.Min(Progress.Wallet, nextPrice)} / {nextPrice}", rightSmall, Ink);
             }
             if (noticeT > 0f)
                 Label(new Rect(W * 0.5f - 400f * s, H * 0.2f, 800f * s, 60f * s), notice, noticeStyle, new Color(1f, 0.9f, 0.4f, Mathf.Clamp01(noticeT)));
 
             // ---- bottom: car cards ----
-            float cw = 330f * s, ch = 150f * s, cy = H - ch - 40f * s, cx = 48f * s;
+            float cw = 330f * s, ch = 130f * s, cy = H - ch - 36f * s, cx = 48f * s;
             for (int i = 0; i < CarSpec.Count; i++)
             {
                 var cs = CarSpec.Upgraded((CarModel)i);
@@ -520,15 +501,15 @@ namespace DuskDrift
                 bool sel = (int)Car == i;
                 UiKit.Nine(r, UiKit.ButtonTex(sel ? ButtonSkin.Orange : ButtonSkin.Steel), UiArt.ButtonSize, UiArt.ButtonBorder, k, Color.white);
                 if (sel) UiKit.Nine(new Rect(r.x + 3f * k, r.y + 3f * k, r.width - 6f * k, r.height - 6f * k), UiKit.ButtonTex(ButtonSkin.Steel), UiArt.ButtonSize, UiArt.ButtonBorder, k * 0.5f, Color.white);
-                GUI.DrawTextureWithTexCoords(new Rect(r.x + 6f * s, r.y + 15f * s, 128f * s, 120f * s), Icon(artIds[i]), new Rect(0.18f, 0.12f, 0.64f, 0.6f));
-                Label(new Rect(r.x + 140f * s, r.y + 30f * s, 175f * s, 30f * s), cs.name.Replace("MONSTER ", ""), cardName, sel ? Accent : Ink, true);
-                Label(new Rect(r.x + 140f * s, r.y + 64f * s, 160f * s, 30f * s), cs.type, cardType, new Color(1f, 1f, 1f, 0.75f), true);
-                Label(new Rect(r.x + 140f * s, r.y + 94f * s, 160f * s, 30f * s), $"TOP {Mathf.RoundToInt(cs.TopSpeed * 0.024f)} km/h", cardType, new Color(1f, 1f, 1f, 0.75f), true);
+                GUI.DrawTextureWithTexCoords(new Rect(r.x + 6f * s, r.y + 12f * s, 112f * s, 106f * s), Icon(artIds[i]), new Rect(0.18f, 0.12f, 0.64f, 0.6f));
+                Label(new Rect(r.x + 124f * s, r.y + 20f * s, 195f * s, 30f * s), cs.name.Replace("MONSTER ", ""), cardName, sel ? Accent : Ink, true);
+                Label(new Rect(r.x + 124f * s, r.y + 54f * s, 190f * s, 30f * s), cs.type, cardType, new Color(1f, 1f, 1f, 0.75f), true);
+                Label(new Rect(r.x + 124f * s, r.y + 82f * s, 190f * s, 30f * s), $"TOP {Mathf.RoundToInt(cs.TopSpeed * 0.024f)} km/h", cardType, new Color(1f, 1f, 1f, 0.75f), true);
                 if (!Progress.CarOwned((CarModel)i))
                 {
                     Box(r, new Color(0f, 0f, 0.05f, 0.55f));
-                    Label(new Rect(r.x, r.y + 38f * s, r.width, 40f * s), "LOCKED", lockStyle, Accent);
-                    Label(new Rect(r.x, r.y + 80f * s, r.width, 36f * s), Progress.CarPrice((CarModel)i) + " COINS", lockSmall, Ink);
+                    Label(new Rect(r.x, r.y + 28f * s, r.width, 40f * s), "LOCKED", lockStyle, Accent);
+                    Label(new Rect(r.x, r.y + 72f * s, r.width, 36f * s), Progress.CarPrice((CarModel)i) + " COINS", lockSmall, Ink);
                 }
                 if (Clicked(r)) PickCar((CarModel)i);
             }
@@ -541,38 +522,57 @@ namespace DuskDrift
             var selSkin = !Locked ? ButtonSkin.Green : (Progress.CanAfford(LockPrice) ? ButtonSkin.Orange : ButtonSkin.Steel);
             if (UiKit.Button(sel2, selText, button, selSkin, k, ThemePalette.Hex("#FFF6E5"))) { Activate(); return; }
 
-            Label(new Rect(0, H - 34f * s, W, 30f * s),
-                "A/D or click a card: change car  ·  Q/E: change model  ·  W/S: change track  ·  drag: turn the car  ·  ENTER: go" + (CanGoBack ? "  ·  ESC: back" : ""),
-                hint, new Color(1f, 1f, 1f, 0.7f));
+            Label(new Rect(12f * s, H - 30f * s, W - 24f * s, 26f * s),
+                "A/D: car  ·  Q/E: model  ·  W/S: track  ·  drag: turn car  ·  ENTER: go" + (CanGoBack ? "  ·  ESC: back" : ""),
+                hint, new Color(1f, 1f, 1f, 0.7f), true);
         }
 
-        /// <summary>Top centre: a still of the chosen track's scenery, its map, difficulty and a short description.</summary>
-        void TrackPanel(float W, float k)
+        /// <summary>
+        /// The chosen track in one panel: a still of its scenery with the map in the corner, arrows and name, difficulty, a one-line
+        /// blurb and the stars. Everything sits on the panel, so nothing is drawn straight over the garage props.
+        /// </summary>
+        void TrackPanel(float x, float y, float k)
         {
             var info = TrackPreview.InfoFor(Level);
             var pv = TrackPreview.Get(Level);
-            float pw = 600f * s, ph = 262f * s;
-            float px = Mathf.Max(W * 0.5f - pw / 2f, 740f * s), py = 24f * s;
-            UiKit.Panel(new Rect(px, py, pw, ph), k);
-            string mode = TimeTrial ? "TIME TRIAL" : "LEVEL SELECT";
-            Label(new Rect(px + 24f * s, py + 12f * s, pw - 48f * s, 26f * s), "TRACK PREVIEW  ·  " + mode, hint, new Color(1f, 1f, 1f, 0.75f), true);
-            var img = new Rect(px + 20f * s, py + 44f * s, 300f * s, 300f * s * TrackPreview.H / TrackPreview.W);
-            GUI.DrawTexture(img, pv.Scene);
-            float ms = 84f * s;
-            GUI.DrawTexture(new Rect(img.xMax - ms - 6f * s, img.yMax - ms - 6f * s, ms, ms), pv.Map);
+            float pw = 560f * s, ph = 196f * s;
+            UiKit.Panel(new Rect(x, y, pw, ph), k);
 
-            float cx = img.xMax + 18f * s, cw = px + pw - 20f * s - cx;
-            Label(new Rect(cx, py + 44f * s, cw, 30f * s), info.Name, cardName, Accent, true);
+            var img = new Rect(x + 26f * s, y + 26f * s, 232f * s, 232f * s * TrackPreview.H / TrackPreview.W);
+            GUI.DrawTexture(img, pv.Scene);
+            float ms = 62f * s;
+            GUI.DrawTexture(new Rect(img.xMax - ms - 4f * s, img.yMax - ms - 4f * s, ms, ms), pv.Map);
+            Label(new Rect(img.x, img.yMax + 6f * s, img.width, 24f * s), TimeTrial ? "TIME TRIAL" : "LEVEL SELECT", hint, TimeTrial ? new Color(1f, 0.55f, 0.7f) : new Color(0.55f, 0.95f, 0.45f), true);
+
+            float cx = img.xMax + 18f * s, cw = x + pw - 26f * s - cx;
+            // arrows and name
+            var left = new Rect(cx, y + 24f * s, 40f * s, 40f * s);
+            var right = new Rect(cx + cw - 40f * s, y + 24f * s, 40f * s, 40f * s);
+            bool trackL = UiKit.IconButton(left, Glyph.Left, ButtonSkin.Orange, k * 0.75f);
+            bool trackR = UiKit.IconButton(right, Glyph.Right, ButtonSkin.Orange, k * 0.75f);
+            Label(new Rect(left.xMax + 6f * s, y + 24f * s, cw - 92f * s, 40f * s), info.Name, trackStyle, Ink, true);
+            // difficulty and length
             Color[] diffCol = { new Color(0.45f, 0.9f, 0.4f), new Color(1f, 0.78f, 0.2f), new Color(1f, 0.35f, 0.3f) };
-            float y = py + 80f * s;
+            float ry = y + 76f * s;
             for (int d = 0; d < 3; d++)
-                Box(new Rect(cx + d * 22f * s, y + 3f * s, 18f * s, 14f * s), d < info.Difficulty ? diffCol[info.Difficulty - 1] : new Color(1f, 1f, 1f, 0.18f));
-            Label(new Rect(cx + 70f * s, y - 3f * s, cw - 70f * s, 26f * s), info.DifficultyName, hint, diffCol[info.Difficulty - 1], true);
-            Label(new Rect(cx, y + 24f * s, cw, 24f * s), info.Laps, hint, Accent, true);
-            var desc = new GUIStyle(blurb) { fontSize = Mathf.Max(8, Mathf.RoundToInt(17f * s)), clipping = TextClipping.Clip };
-            var old = desc.normal.textColor; desc.normal.textColor = new Color(1f, 1f, 1f, 0.85f);
-            GUI.Label(new Rect(cx, y + 52f * s, cw, img.yMax - (y + 52f * s) + 4f * s), info.Description, desc);
+                Box(new Rect(cx + d * 24f * s, ry + 5f * s, 20f * s, 14f * s), d < info.Difficulty ? diffCol[info.Difficulty - 1] : new Color(1f, 1f, 1f, 0.18f));
+            Label(new Rect(cx + 80f * s, ry, cw - 80f * s, 24f * s), info.DifficultyName + "  ·  " + info.Laps, hint, diffCol[info.Difficulty - 1], true);
+            // one line about the track
+            var bl = new GUIStyle(cardType) { wordWrap = true, fontSize = Mathf.Max(8, Mathf.RoundToInt(17f * s)) };
+            var oldCol = bl.normal.textColor;
+            GUI.Label(new Rect(cx, ry + 30f * s, cw, 44f * s), info.Blurb, WithColor(bl, new Color(1f, 1f, 1f, 0.8f)));
+            // stars earned, and what the next one needs
+            int stars = Progress.Stars(Level);
+            float sy = y + ph - 26f * s - 26f * s;
+            for (int i = 0; i < 3; i++) DrawStar(new Rect(cx + i * 28f * s, sy, 24f * s, 24f * s), i < stars);
+            Label(new Rect(cx + 90f * s, sy - 1f * s, cw - 90f * s, 26f * s),
+                stars >= 3 ? "ALL 3 STARS!" : "NEXT: " + Progress.StarRule(stars + 1).ToUpper(), hint, stars >= 3 ? Accent : new Color(1f, 0.9f, 0.5f, 0.95f), true);
+
+            if (trackL) ChangeLevel(-1);
+            if (trackR) ChangeLevel(1);
         }
+
+        static GUIStyle WithColor(GUIStyle st, Color c) { st.normal.textColor = c; return st; }
 
         void OnDestroy()
         {
