@@ -430,8 +430,11 @@ namespace DuskDrift
 
             // ---- top centre: level select or time trial ----
             float tw = 250f * s, th = 64f * s, tx = Mathf.Max(W * 0.5f - tw - 6f * s, 770f * s), tY = 34f * s;
+            int btnSize = button.fontSize;
+            button.fontSize = Mathf.Max(8, Mathf.RoundToInt(26f * s));      // two words must fit inside the button
             if (UiKit.Button(new Rect(tx, tY, tw, th), "LEVEL SELECT", button, !TimeTrial ? ButtonSkin.Green : ButtonSkin.Steel, k, Ink, !TimeTrial)) SetTimeTrial(false);
             if (UiKit.Button(new Rect(tx + tw + 12f * s, tY, tw, th), "TIME TRIAL", button, TimeTrial ? ButtonSkin.Pink : ButtonSkin.Steel, k, Ink, TimeTrial)) SetTimeTrial(true);
+            button.fontSize = btnSize;
             Label(new Rect(tx, tY + th + 4f * s, tw * 2f + 12f * s, 26f * s), TimeTrial ? "Solo laps against your best ghost. No rivals, no traffic." : "Race five rivals on the track you pick.",
                 new GUIStyle(hint) { alignment = TextAnchor.MiddleCenter }, new Color(1f, 1f, 1f, 0.75f), true);
 

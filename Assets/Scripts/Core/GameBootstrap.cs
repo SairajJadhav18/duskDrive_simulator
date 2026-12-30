@@ -84,6 +84,7 @@ namespace DuskDrift
 
             // The intro plays as soon as the game starts (a press skips it); the main menu appears when it ends
             inTitle = true;
+            garage.Hide();      // the garage draws itself whenever it is enabled, so keep it off during the intro
             cam.backgroundColor = ThemePalette.Hex("#1A0B2E");
             cut.Run(() => cut.PlayIntro(ShowTitle));
         }
