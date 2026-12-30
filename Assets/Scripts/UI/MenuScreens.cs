@@ -10,9 +10,9 @@ namespace DuskDrift
     /// </summary>
     public class MenuScreens : MonoBehaviour
     {
-        enum Mode { None, Title, Settings }
+        enum Mode { None, Title, Settings, About }
 
-        public System.Action OnPlay, OnTimeTrial, OnQuit, OnStory;
+        public System.Action OnPlay, OnQuit, OnStory;
 
         /// <summary>True while the title or settings screen is showing.</summary>
         public bool Active => mode != Mode.None;
@@ -60,6 +60,17 @@ namespace DuskDrift
             GUI.FocusControl(null);
         }
 
+        void OpenAbout()
+        {
+            below = mode; mode = Mode.About; openedAt = Time.unscaledTime;
+        }
+
+        void CloseAbout()
+        {
+            mode = below; below = Mode.None;
+            if (mode == Mode.None) ClosedAt = Time.frameCount;
+        }
+
         void CloseSettings()
         {
             if (typingName) StopTyping();
@@ -79,7 +90,7 @@ namespace DuskDrift
 
         // ---------------- keyboard / gamepad ----------------
 
-        const int TitleRows = 5;      // play, time trial, story, settings, quit
+        const int TitleRows = 5;      // play, story, settings, about, quit
         const int SettingsRows = 7;   // master, music, sfx, mouse steering, mouse sensitivity, driver name, back
 
         void Update()
@@ -98,6 +109,11 @@ namespace DuskDrift
                 if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Escape)) StopTyping();
                 return;
             }
+            if (mode == Mode.About)
+            {
+                if (GameInput.BackPressed() || GameInput.ConfirmPressed()) CloseAbout();
+                return;
+            }
             row = (row + v + SettingsRows) % SettingsRows;
             if (GameInput.BackPressed()) { CloseSettings(); return; }
             if (h != 0) Nudge(row, h);
@@ -113,9 +129,9 @@ namespace DuskDrift
         {
             titleRow = i;
             if (i == 0) Defer(() => OnPlay?.Invoke());      // the caller hides the title once the screen has faded out
-            else if (i == 1) Defer(() => OnTimeTrial?.Invoke());
-            else if (i == 2) Defer(() => OnStory?.Invoke());
-            else if (i == 3) OpenSettings();
+            else if (i == 1) Defer(() => OnStory?.Invoke());
+            else if (i == 2) OpenSettings();
+            else if (i == 3) OpenAbout();
             else Defer(() => OnQuit?.Invoke());
         }
 
@@ -176,6 +192,54 @@ namespace DuskDrift
                 if (below == Mode.Title) Fill(new Rect(0, 0, W, H), new Color(0.02f, 0.01f, 0.06f, 0.6f));
                 DrawSettings(W, H, k);
             }
+            else if (mode == Mode.About)
+            {
+                if (below == Mode.Title) Fill(new Rect(0, 0, W, H), new Color(0.02f, 0.01f, 0.06f, 0.6f));
+                DrawAbout(W, H, k);
+            }
+        }
+
+        // ---- about and credits ----
+
+        static readonly string[][] AboutCredits =
+        {
+            new[] { "RALLY CARS LOW POLY 3D MODELS", "Kayque Rotondo  ·  CC0", "Every player and rival car, the garage and the intro racecar (pre-rendered to pixel sprites)" },
+            new[] { "PIXEL CHARACTER BASE ANIMATIONS", "Retraissance  ·  CC0", "The base our hero in the intro is drawn after" },
+        };
+
+        void DrawAbout(float W, float H, float k)
+        {
+            float pw = 1000f * s, ph = 820f * s;
+            float px = (W - pw) / 2f, py = (H - ph) / 2f;
+            UiKit.Panel(new Rect(px, py, pw, ph), k);
+            var banner = new Rect(px - 20f * s, py + 18f * s, pw + 40f * s, 92f * s);
+            UiKit.Nine(banner, UiKit.ButtonTex(ButtonSkin.Steel), UiArt.ButtonSize, UiArt.ButtonBorder, k, Color.white);
+            UiKit.Outlined(banner, "ABOUT", bannerStyle, Gold, new Color(0.25f, 0.10f, 0.05f), 3f * s);
+
+            float rx = px + 50f * s, rw = pw - 100f * s, y = py + 135f * s;
+            var centre = new GUIStyle(small) { alignment = TextAnchor.MiddleCenter };
+            UiKit.Embossed(new Rect(rx, y, rw, 44f * s), "DUSK DRIFT  ·  DRIFT TO CHARGE, BOOST TO WIN", centre, Cream, k * 0.5f);
+            UiKit.Embossed(new Rect(rx, y + 40f * s, rw, 34f * s), "The road, scenery, menus, sound and music are all made in code.", centre, new Color(1f, 1f, 1f, 0.8f), k * 0.5f);
+
+            y += 100f * s;
+            var head = new GUIStyle(label) { fontSize = Mathf.Max(8, Mathf.RoundToInt(28f * s)) };
+            UiKit.Embossed(new Rect(rx, y, rw, 40f * s), "CREDITS", head, Gold, k * 0.6f);
+            y += 50f * s;
+            var wrap = new GUIStyle(small) { wordWrap = true, alignment = TextAnchor.UpperLeft };
+            foreach (var c in AboutCredits)
+            {
+                var box = new Rect(rx, y, rw, 150f * s);
+                UiKit.Inset(box, k);
+                UiKit.Embossed(new Rect(box.x + 24f * s, box.y + 14f * s, box.width - 48f * s, 34f * s), c[0], small, Cream, k * 0.5f);
+                UiKit.Embossed(new Rect(box.x + 24f * s, box.y + 50f * s, box.width - 48f * s, 30f * s), c[1], small, Gold, k * 0.5f);
+                GUI.Label(new Rect(box.x + 24f * s, box.y + 86f * s, box.width - 48f * s, 56f * s), c[2], wrap);
+                y += 164f * s;
+            }
+            UiKit.Embossed(new Rect(rx, y, rw, 30f * s), "The full list, with links and licences, is in CREDITS.md in the project.", new GUIStyle(hint) { alignment = TextAnchor.MiddleCenter }, new Color(1f, 1f, 1f, 0.75f), k * 0.4f);
+
+            var back = new Rect(px + (pw - 420f * s) / 2f, py + ph - 120f * s, 420f * s, 88f * s);
+            if (UiKit.Button(back, "BACK", btn, ButtonSkin.Green, k, Cream, true)) CloseAbout();
+            UiKit.Embossed(new Rect(px, py + ph + 8f * s, pw, 30f * s), "ENTER or ESC: back", hint, new Color(1f, 1f, 1f, 0.75f), k);
         }
 
         // ---- the title ----
@@ -270,7 +334,7 @@ namespace DuskDrift
 
             float bw = 480f * s, bh = 64f * s, gap = 10f * s;
             float x = (W - bw) / 2f, y = H * 0.585f;
-            string[] names = { "PLAY", "TIME TRIAL", "STORY", "SETTINGS", "QUIT" };
+            string[] names = { "PLAY", "STORY", "SETTINGS", "ABOUT", "QUIT" };
             ButtonSkin[] skins = { ButtonSkin.Green, ButtonSkin.Pink, ButtonSkin.Steel, ButtonSkin.Steel, ButtonSkin.Orange };
             for (int i = 0; i < TitleRows; i++)
             {

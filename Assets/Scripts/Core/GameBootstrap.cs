@@ -74,35 +74,24 @@ namespace DuskDrift
             garage = new GameObject("Garage Screen").AddComponent<GarageScreen>();
             garage.Init(cam);
             cut = new GameObject("Cutscene").AddComponent<Cutscene>();
-            garage.Selected = (c, a, l) => { if (cut.Busy) return; cut.Run(() => { car = c; carArt = a; level = l; BuildRace(); }); };
+            garage.Selected = (c, a, l) => { if (cut.Busy) return; timeTrial = garage.TimeTrial; cut.Run(() => { car = c; carArt = a; level = l; BuildRace(); }); };
             garage.Back = () => { if (world != null) ShowRace(); else ShowTitle(); };
 
             menus = new GameObject("Menus").AddComponent<MenuScreens>();
             menus.OnPlay = PlayPressed;
-            menus.OnTimeTrial = TimeTrialPressed;
             menus.OnStory = StoryPressed;
             menus.OnQuit = QuitGame;
-            ShowTitle();
+
+            // The intro plays as soon as the game starts (a press skips it); the main menu appears when it ends
+            inTitle = true;
+            cam.backgroundColor = ThemePalette.Hex("#1A0B2E");
+            cut.Run(() => cut.PlayIntro(ShowTitle));
         }
 
-        // PLAY: the story plays once, the first time; after that straight to the garage. STORY on the title replays it.
+        // PLAY: straight to the garage, where you choose between level select (a race) and a time trial. STORY on the title replays the intro.
         void PlayPressed()
         {
             if (cut.Busy) return;
-            timeTrial = false;
-            cut.Run(() =>
-            {
-                menus.HideAll();
-                if (PlayerPrefs.GetInt(Cutscene.IntroSeenKey, 0) == 0) cut.PlayIntro(ShowGarage);
-                else ShowGarage();
-            });
-        }
-
-        // TIME TRIAL: straight to the garage (no story), then a solo run against your best ghost
-        void TimeTrialPressed()
-        {
-            if (cut.Busy) return;
-            timeTrial = true;
             cut.Run(() => { menus.HideAll(); ShowGarage(); });
         }
 
@@ -138,6 +127,7 @@ namespace DuskDrift
             audio.Paused = false;
             GameAudio.PlayMusic(MusicId.Menu);
             if (raceRoot != null) raceRoot.SetActive(false);
+            garage.TimeTrial = timeTrial;
             garage.Show(true, car, level);
         }
 

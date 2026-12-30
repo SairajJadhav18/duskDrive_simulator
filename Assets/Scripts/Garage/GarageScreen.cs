@@ -17,6 +17,8 @@ namespace DuskDrift
         public System.Action<CarModel, string, LevelId> Selected;
         public System.Action Back;
         public bool CanGoBack;
+        /// <summary>Level select (a race against rivals) or a solo time trial against your ghost. Set before Show, read when Selected fires.</summary>
+        public bool TimeTrial;
 
         public CarModel Car { get; private set; } = CarModel.Racecar;
         public LevelId Level { get; private set; } = LevelId.Beach;
@@ -227,6 +229,13 @@ namespace DuskDrift
             swapped = false;
         }
 
+        void SetTimeTrial(bool on)
+        {
+            if (TimeTrial == on) return;
+            GameAudio.Play(Sfx.Click);
+            TimeTrial = on;
+        }
+
         void ChangeLevel(int dir) { GameAudio.Play(Sfx.Click); Level = (LevelId)(((int)Level + dir + LevelThemes.Count) % LevelThemes.Count); }
 
         void Update()
@@ -240,6 +249,7 @@ namespace DuskDrift
             if (v != 0) ChangeLevel(v);
             int hot = GameInput.LevelHotkey();
             if (hot >= 0) Level = (LevelId)hot;
+            if (GameInput.ModeTogglePressed()) SetTimeTrial(!TimeTrial);
             if (GameInput.ModelPrevPressed()) ChangeModel(-1);
             if (GameInput.ModelNextPressed()) ChangeModel(1);
             if (GameInput.ConfirmPressed()) { Activate(); return; }
@@ -339,14 +349,24 @@ namespace DuskDrift
             GUI.color = old;
         }
 
-        void Label(Rect r, string text, GUIStyle st, Color c)
+        /// <summary>Text with a drop shadow. The shadow offset grows with the font, so small text is not smeared into a double image.
+        /// With fit, the font shrinks until the text fits the rectangle's width instead of spilling out of its frame.</summary>
+        void Label(Rect r, string text, GUIStyle st, Color c, bool fit = false)
         {
+            int oldSize = st.fontSize;
+            if (fit && !string.IsNullOrEmpty(text))
+            {
+                float w = st.CalcSize(new GUIContent(text)).x;
+                if (w > r.width) st.fontSize = Mathf.Max(8, Mathf.FloorToInt(oldSize * r.width / w));
+            }
             var old = st.normal.textColor;
-            st.normal.textColor = new Color(0f, 0f, 0f, 0.6f);
-            GUI.Label(new Rect(r.x + 3f * s, r.y + 3f * s, r.width, r.height), text, st);
+            float o = Mathf.Max(1f, Mathf.Round(st.fontSize / 20f));
+            st.normal.textColor = new Color(0f, 0f, 0f, 0.55f);
+            GUI.Label(new Rect(r.x + o, r.y + o, r.width, r.height), text, st);
             st.normal.textColor = c;
             GUI.Label(r, text, st);
             st.normal.textColor = old;
+            st.fontSize = oldSize;
         }
 
         bool Clicked(Rect r)
@@ -395,27 +415,41 @@ namespace DuskDrift
             bool trackL = UiKit.IconButton(left, Glyph.Left, ButtonSkin.Orange, k);
             bool trackR = UiKit.IconButton(right, Glyph.Right, ButtonSkin.Orange, k);
             var theme = LevelThemes.Get(Level);
-            Label(new Rect(left.xMax + 18f * s, left.y, 400f * s, left.height), theme.name, trackStyle, Ink);
-            Label(new Rect(x0 + 4f * s, left.yMax + 6f * s, 520f * s, 30f * s), $"{(int)Level + 1}/3  ·  {TrackBlurb[(int)Level]}", cardType, new Color(1f, 1f, 1f, 0.75f));
+            // The name has the whole box to itself (it shrinks to fit); the stars sit on the line below
+            Label(new Rect(left.xMax + 18f * s, left.y, right.x - left.xMax - 36f * s, left.height), theme.name, trackStyle, Ink, true);
+            Label(new Rect(x0 + 4f * s, left.yMax + 6f * s, 520f * s, 30f * s), $"{(int)Level + 1}/3  ·  {TrackBlurb[(int)Level]}", cardType, new Color(1f, 1f, 1f, 0.75f), true);
             int stars = Progress.Stars(Level);
+            float starY = left.yMax + 40f * s, starS = 28f * s;
             for (int i = 0; i < 3; i++)
-                DrawStar(new Rect(right.x - (3 - i) * 34f * s - 8f * s, left.y + 10f * s, 32f * s, 32f * s), i < stars);
-            Label(new Rect(x0 + 4f * s, left.yMax + 34f * s, 560f * s, 30f * s),
-                stars >= 3 ? "ALL 3 STARS!" : $"NEXT STAR: {Progress.StarRule(stars + 1).ToUpper()}", cardType, stars >= 3 ? Accent : new Color(1f, 0.9f, 0.5f, 0.9f));
+                DrawStar(new Rect(x0 + 4f * s + i * (starS + 4f * s), starY, starS, starS), i < stars);
+            float starTextX = x0 + 4f * s + 3f * (starS + 4f * s) + 10f * s;
+            Label(new Rect(starTextX, starY - 1f * s, x0 + 530f * s - starTextX, 30f * s),
+                stars >= 3 ? "ALL 3 STARS!" : $"NEXT STAR: {Progress.StarRule(stars + 1).ToUpper()}", cardType, stars >= 3 ? Accent : new Color(1f, 0.9f, 0.5f, 0.9f), true);
             if (trackL) ChangeLevel(-1);
             if (trackR) ChangeLevel(1);
+
+            // ---- top centre: level select or time trial ----
+            float tw = 250f * s, th = 64f * s, tx = Mathf.Max(W * 0.5f - tw - 6f * s, 770f * s), tY = 34f * s;
+            if (UiKit.Button(new Rect(tx, tY, tw, th), "LEVEL SELECT", button, !TimeTrial ? ButtonSkin.Green : ButtonSkin.Steel, k, Ink, !TimeTrial)) SetTimeTrial(false);
+            if (UiKit.Button(new Rect(tx + tw + 12f * s, tY, tw, th), "TIME TRIAL", button, TimeTrial ? ButtonSkin.Pink : ButtonSkin.Steel, k, Ink, TimeTrial)) SetTimeTrial(true);
+            Label(new Rect(tx, tY + th + 4f * s, tw * 2f + 12f * s, 26f * s), TimeTrial ? "Solo laps against your best ghost. No rivals, no traffic." : "Race five rivals on the track you pick.",
+                new GUIStyle(hint) { alignment = TextAnchor.MiddleCenter }, new Color(1f, 1f, 1f, 0.75f), true);
 
             // ---- under the car: model picker ----
             var models = CarArtCatalog.ForClass(Car);
             int mi = System.Array.IndexOf(models, ArtId);
-            float mw = 560f * s, mx = W * 0.5f - mw * 0.5f, my = H * 0.77f;
+            float mw = 560f * s, mx = W * 0.5f - mw * 0.5f, my = H * 0.745f;
             var mLeft = new Rect(mx, my, 56f * s, 56f * s);
             var mRight = new Rect(mx + mw - 56f * s, my, 56f * s, 56f * s);
             UiKit.Inset(new Rect(mLeft.xMax + 4f * s, my + 2f * s, mRight.x - mLeft.xMax - 8f * s, 52f * s), k);
             bool modelL = UiKit.IconButton(mLeft, Glyph.Left, ButtonSkin.Orange, k);
             bool modelR = UiKit.IconButton(mRight, Glyph.Right, ButtonSkin.Orange, k);
             var mid = new GUIStyle(trackStyle) { alignment = TextAnchor.MiddleCenter };
-            Label(new Rect(mLeft.xMax, my + 2f * s, mw - 112f * s, 52f * s), art != null ? $"{art.DisplayName}  ·  {art.Body}  {mi + 1}/{models.Length}" + (Progress.ModelOwned(Car, ArtId) ? "" : $"  ·  LOCKED {Progress.ModelPrice(Car, ArtId)}") : "", mid, Ink);
+            // The name and body type fit between the arrows; the count and any lock price go on a small line below
+            Label(new Rect(mLeft.xMax + 12f * s, my + 2f * s, mw - 112f * s - 24f * s, 52f * s), art != null ? $"{art.DisplayName}  ·  {art.Body}" : "", mid, Ink, true);
+            bool modelLocked = !Progress.ModelOwned(Car, ArtId);
+            var sub = new GUIStyle(hint) { alignment = TextAnchor.MiddleCenter };
+            Label(new Rect(mx, my + 58f * s, mw, 24f * s), $"{mi + 1} / {models.Length}" + (modelLocked ? $"   ·   LOCKED  {Progress.ModelPrice(Car, ArtId)} COINS" : ""), sub, modelLocked ? Accent : new Color(1f, 1f, 1f, 0.75f), true);
             if (modelL) ChangeModel(-1);
             if (modelR) ChangeModel(1);
 
@@ -499,9 +533,9 @@ namespace DuskDrift
                 UiKit.Nine(r, UiKit.ButtonTex(sel ? ButtonSkin.Orange : ButtonSkin.Steel), UiArt.ButtonSize, UiArt.ButtonBorder, k, Color.white);
                 if (sel) UiKit.Nine(new Rect(r.x + 3f * k, r.y + 3f * k, r.width - 6f * k, r.height - 6f * k), UiKit.ButtonTex(ButtonSkin.Steel), UiArt.ButtonSize, UiArt.ButtonBorder, k * 0.5f, Color.white);
                 GUI.DrawTextureWithTexCoords(new Rect(r.x + 6f * s, r.y + 15f * s, 128f * s, 120f * s), Icon(artIds[i]), new Rect(0.18f, 0.12f, 0.64f, 0.6f));
-                Label(new Rect(r.x + 140f * s, r.y + 30f * s, 175f * s, 30f * s), cs.name.Replace("MONSTER ", ""), cardName, sel ? Accent : Ink);
-                Label(new Rect(r.x + 140f * s, r.y + 64f * s, 160f * s, 30f * s), cs.type, cardType, new Color(1f, 1f, 1f, 0.75f));
-                Label(new Rect(r.x + 140f * s, r.y + 94f * s, 160f * s, 30f * s), $"TOP {Mathf.RoundToInt(cs.TopSpeed * 0.024f)} km/h", cardType, new Color(1f, 1f, 1f, 0.75f));
+                Label(new Rect(r.x + 140f * s, r.y + 30f * s, 175f * s, 30f * s), cs.name.Replace("MONSTER ", ""), cardName, sel ? Accent : Ink, true);
+                Label(new Rect(r.x + 140f * s, r.y + 64f * s, 160f * s, 30f * s), cs.type, cardType, new Color(1f, 1f, 1f, 0.75f), true);
+                Label(new Rect(r.x + 140f * s, r.y + 94f * s, 160f * s, 30f * s), $"TOP {Mathf.RoundToInt(cs.TopSpeed * 0.024f)} km/h", cardType, new Color(1f, 1f, 1f, 0.75f), true);
                 if (!Progress.CarOwned((CarModel)i))
                 {
                     Box(r, new Color(0f, 0f, 0.05f, 0.55f));
@@ -515,12 +549,12 @@ namespace DuskDrift
             float pulse = 1f + 0.025f * Mathf.Sin(Time.unscaledTime * 4f);
             var selBase = new Rect(W - 408f * s, H - 170f * s, 360f * s, 110f * s);
             var sel2 = new Rect(selBase.center.x - selBase.width * pulse / 2f, selBase.center.y - selBase.height * pulse / 2f, selBase.width * pulse, selBase.height * pulse);
-            string selText = Locked ? "BUY  " + LockPrice : "SELECT  >";
+            string selText = Locked ? "BUY  " + LockPrice : (TimeTrial ? "START  >" : "SELECT  >");
             var selSkin = !Locked ? ButtonSkin.Green : (Progress.CanAfford(LockPrice) ? ButtonSkin.Orange : ButtonSkin.Steel);
             if (UiKit.Button(sel2, selText, button, selSkin, k, ThemePalette.Hex("#FFF6E5"))) { Activate(); return; }
 
             Label(new Rect(0, H - 34f * s, W, 30f * s),
-                "A/D or click a card: change car  ·  Q/E: change model  ·  W/S: change track  ·  drag: turn the car  ·  ENTER: race" + (CanGoBack ? "  ·  ESC: back" : ""),
+                "A/D or click a card: change car  ·  Q/E: change model  ·  W/S: change track  ·  drag: turn the car  ·  T: level select / time trial  ·  ENTER: go" + (CanGoBack ? "  ·  ESC: back" : ""),
                 hint, new Color(1f, 1f, 1f, 0.7f));
         }
 

@@ -218,6 +218,16 @@ namespace DuskDrift
 #endif
         }
 
+        /// <summary>T flips the garage between level select (a race) and a time trial.</summary>
+        public static bool ModeTogglePressed()
+        {
+#if ENABLE_INPUT_SYSTEM
+            return KeyDown(Key.T);
+#else
+            return Input.GetKeyDown(KeyCode.T);
+#endif
+        }
+
         // ---------- Menus (garage) ----------
 
 #if ENABLE_INPUT_SYSTEM
