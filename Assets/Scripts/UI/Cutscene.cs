@@ -1684,7 +1684,7 @@ namespace DuskDrift
                 sayChars = n;
             }
             float w = Mathf.Clamp(text.Length * 3.15f + 12f, 36f, 132f);
-            int lines = Mathf.CeilToInt(text.Length * 3.4f / (w - 12f));
+            int lines = w < 132f ? 1 : Mathf.CeilToInt(text.Length * 3.4f / (w - 12f));      // a bubble that isn't at full width was made to fit its one line
             float h = lines * 7.4f + 7f;
             float bx = Mathf.Clamp(ax - w / 2f, 4f, VW - 4f - w);
             float by = Mathf.Max(15f, ay - h - 8f);
