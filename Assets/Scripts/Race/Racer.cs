@@ -68,6 +68,11 @@ namespace DuskDrift
         public float TrickT;                     // 0..1 progress through it
         public float TrickDir = 1f;              // +1 = towards the right, -1 = towards the left
         float nextTiltDir = 1f;
+        bool trickPicked;                        // this flight already has its trick
+        /// <summary>The player's car hangs at the top of the jump until a trick is chosen (Q, E or C).</summary>
+        public bool Hovering;
+        public float HoverTime;
+        const float HoverTimeout = 15f;          // safety net: picks a spin by itself so the game can never stay stuck
         public event Action<float> Impact;   // strength 0..1, for camera shake and sound later
 
         // ---- race ----
@@ -101,7 +106,7 @@ namespace DuskDrift
             LapsDone = 0; LapStartTime = 0f; LastLapTime = -1f; BestLapTime = -1f; Finished = false; FinishTime = 0f; FinishPlace = 0;
             Style = 0; CapBonus = 1f; SpinAngle = 0f;
             Airborne = false; Air = 0f; WorldY = 0f; VY = 0f; AirTime = 0f;
-            TrickKind = Trick.None; TrickT = 0f;
+            TrickKind = Trick.None; TrickT = 0f; trickPicked = false; Hovering = false; HoverTime = 0f;
             Engine.Reset();
         }
 
@@ -224,7 +229,7 @@ namespace DuskDrift
             }
 
             float zBefore = Z;
-            Distance += Speed * dt;
+            if (!Hovering) Distance += Speed * dt;
             Z = track.WrapZ(Distance);
             StepAir(w, track, zBefore, dt, top, inp);
 
@@ -257,12 +262,23 @@ namespace DuskDrift
                         WorldY = track.JumpLipY;
                         VY = Mathf.Min(MaxLaunch, track.JumpSlope * Speed);
                         AirTime = 0f;
-                        TrickKind = Trick.None; TrickT = 0f;
+                        TrickKind = Trick.None; TrickT = 0f; trickPicked = false; Hovering = false; HoverTime = 0f;
                         Drifting = false; DriftTime = 0f;
                         w.TookOff(this);
                     }
                 }
                 return;
+            }
+            // The player must pick a trick: from the moment the car leaves the ramp it hangs in the air until Q, E or C is pressed
+            if (IsPlayer && !trickPicked && TrickKind == Trick.None)
+            {
+                Hovering = true;
+                HoverTime += dt;
+                Air = WorldY - track.YAt(Z);
+                StepTrick(w, dt, inp);
+                if (TrickKind == Trick.None && HoverTime > HoverTimeout) TrickKind = Trick.Spin;
+                if (TrickKind != Trick.None) { trickPicked = true; Hovering = false; }
+                else return;
             }
             AirTime += dt;
             VY -= Gravity * dt;
@@ -271,7 +287,7 @@ namespace DuskDrift
             StepTrick(w, dt, inp);
             if (Air <= 0f && VY < 0f)
             {
-                TrickKind = Trick.None; TrickT = 0f;
+                TrickKind = Trick.None; TrickT = 0f; Hovering = false; trickPicked = false;
                 float impact = Mathf.Clamp01(-VY / MaxLaunch);
                 Airborne = false; Air = 0f;
                 Speed *= 1f - 0.07f * impact;
@@ -294,7 +310,7 @@ namespace DuskDrift
             {
                 Trick want = inp.TrickSpin ? Trick.Spin : inp.TrickRoll ? Trick.Roll : inp.TrickTilt ? Trick.Tilt : Trick.None;
                 if (want == Trick.None || tLand < TrickMinAir) return;
-                TrickKind = want; TrickT = 0f;
+                TrickKind = want; TrickT = 0f; trickPicked = true;
                 if (Mathf.Abs(inp.Steer) > 0.2f) TrickDir = Mathf.Sign(inp.Steer);
                 else { TrickDir = nextTiltDir; nextTiltDir = -nextTiltDir; }
                 return;
