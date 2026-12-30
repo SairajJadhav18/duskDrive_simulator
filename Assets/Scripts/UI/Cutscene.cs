@@ -4081,7 +4081,7 @@ namespace DuskDrift
                 Rc(0, 0, VW, 34f * wa, new Color(0.04f, 0.02f, 0.1f, 0.5f)); Rc(0, 34f * wa, VW, 1, gold);
                 Rc(0, VH - 22f * wa, VW, 22f, new Color(0.04f, 0.02f, 0.1f, 0.84f)); Rc(0, VH - 22f * wa, VW, 1, gold);
                 Txt("DUSK CHAMPION", 0, 2f, VW, 22f, bigStyle, A(gold, wa), 0.9f);
-                Txt("WINNER OF THE DUSK TOURNAMENT", 0, 22.5f, VW, 10f, subStyle, new Color(1f, 1f, 1f, wa), 0.6f);
+                Txt("CONQUEROR OF THE DUNES", 0, 22.5f, VW, 10f, subStyle, new Color(1f, 1f, 1f, wa), 0.6f);
                 const string end = "From a wreck in the sand to the top of the world. They all know his name now.";
                 float ta = up - 1.5f; if (ta > 0f) Txt(Typed(end, ta, 30f), 12f, VH - 18.5f, VW - 24f, 10f, subStyle, new Color(1f, 0.97f, 0.88f), 0.6f);
                 typedAll = typedAll || ta * 30f >= end.Length;
