@@ -58,7 +58,7 @@ namespace DuskDrift
 
         public void PlayIntro(System.Action done)
         {
-            mode = Mode.Intro; t = 0f; prevT = -1f; cardIdx = 0; cardU = 0f; openedAt = Time.unscaledTime; onDone = done; ending = false; clicked = false;
+            mode = Mode.Intro; t = 0f; prevT = -1f; cardIdx = 0; cardU = 0f; cardRush = false; cardTick = -99; ShuffleRivals(); openedAt = Time.unscaledTime; onDone = done; ending = false; clicked = false;
             GameAudio.PlayMusic(MusicId.Menu);
         }
 
@@ -105,7 +105,7 @@ namespace DuskDrift
 
             if (mode == Mode.None) return;
             prevT = t;
-            if (CardsOn) { cardU += Mathf.Min(dt, 0.05f); CardSounds(); }     // the story waits while the rivals are introduced
+            if (CardsOn) TickCards(Mathf.Min(dt, 0.05f));                     // the story waits while the rivals are introduced
             else
             {
                 t += mode == Mode.Intro ? Mathf.Min(dt, 0.05f) : dt;            // one slow frame must not make the picture jump
@@ -120,7 +120,7 @@ namespace DuskDrift
 
             if (mode == Mode.Intro)
             {
-                if (CardsOn && !back) { if ((pressed && cardU > 0.35f) || cardU > CardLife) NextCard(); }      // a press turns to the next card; Escape still skips the whole intro
+                if (CardsOn && !back) { if (pressed) PressCard(); }                // a press hurries the wheel, or moves on from an open card; Escape still skips the whole intro
                 else if (pressed || t > IntroLength) End();
             }
             else
@@ -293,7 +293,7 @@ namespace DuskDrift
                 if (t > 1.5f && !ending)
                 {
                     float b = 0.55f + 0.35f * Mathf.Sin(Time.unscaledTime * 4f);
-                    string h = CardsOn ? "ENTER / SPACE / CLICK: NEXT RIVAL     ESC: SKIP" : mode == Mode.Intro ? "ENTER / SPACE / CLICK: SKIP" : (typedAll || t > 4f ? "ENTER / CLICK: CONTINUE" : "");
+                    string h = CardsOn ? "ENTER / SPACE / CLICK: " + (cardU < UpAt(cardIdx) ? "SPEED UP" : "NEXT RIVAL") + "     ESC: SKIP" : mode == Mode.Intro ? "ENTER / SPACE / CLICK: SKIP" : (typedAll || t > 4f ? "ENTER / CLICK: CONTINUE" : "");
                     hintStyle.normal.textColor = new Color(1f, 1f, 1f, b);
                     GUI.Label(new Rect(W - px - 326f * sc, H - py - 14f * sc, 320f * sc, 12f * sc), h, hintStyle);
                 }
@@ -3465,12 +3465,12 @@ namespace DuskDrift
         // ---------------- the rivals, introduced one by one ----------------
 
         const float CardsAt = Pro + Hold + DigLen + PullLen + 38.5f + Trip + Greeting;                     // once the plane has gone by, just before the arena fades
-        const float CardLife = 9f, CardW = 134f, CardH = 164f;
-        int cardIdx; float cardU; bool cardsNow;
+        const float CardLife = 7.8f, CardW = 134f, CardH = 164f;
+        int cardIdx, cardTick = -99; float cardU; bool cardsNow, cardRush;
         GUIStyle cardName, cardTag, cardRight, cardMid, cardMidSmall, cardStory;
-        Texture2D cardTex, cardCarTex;
-        /// <summary>True while a rival's card is on screen: the intro's clock stands still at CardsAt until all five have been shown.</summary>
-        bool CardsOn => mode == Mode.Intro && t >= CardsAt && cardIdx < rivalName.Length;
+        Texture2D cardTex, cardCarTex, rowTex;
+        /// <summary>True while a rival's card is on screen: the intro's clock stands still at CardsAt until all five have been shown and the wheel has gone.</summary>
+        bool CardsOn => mode == Mode.Intro && t >= CardsAt && cardIdx <= rivalName.Length;
 
         static readonly string[] rivalCar = { "BASALTO", "PROCELA", "TABULEIRO", "VENDAVAL", "FORNALHA" };
         static readonly string[] rivalStory =
@@ -3483,36 +3483,191 @@ namespace DuskDrift
         };
         static readonly string[] statName = { "SPEED", "BRAKING", "TRACTION", "POWER", "WEIGHT", "SKILL" };
 
-        void NextCard()
+        // The introduction is a roulette: a row of cards side by side runs past a pointer, slows down and stops on a rival still in the
+        // dark. That card comes forward and turns over, and when it is done it goes back to its place in the row, now lit, and the row spins again.
+        const float RetLen = 0.5f, SettleLen = 0.26f, LandHold = 0.22f, PopLen = 0.55f, OutLen = 1.1f, RowS = 0.6f, RowY = 87f, Overrun = 0.3f;
+        readonly int[] order = { 2, 4, 1, 3, 0 };                          // who the wheel stops on: shuffled every time, but the champion always comes last
+
+        static float SpinAt(int k) => k == 0 ? 0.25f : RetLen - 0.06f;
+        static float SpinLen(int k) => k == 0 ? 2.7f : (k == 4 ? 2.6f : 1.9f);
+        static float PopAt(int k) => SpinAt(k) + SpinLen(k) + SettleLen + LandHold;
+        static float UpAt(int k) => PopAt(k) + PopLen;
+
+        void ShuffleRivals()
         {
-            GameAudio.Play(Sfx.Click, 0.6f);
-            cardIdx++; cardU = 0f;
+            for (int i = 3; i > 0; i--) { int j = Random.Range(0, i + 1), o = order[i]; order[i] = order[j]; order[j] = o; }
         }
-        void CardSounds()
+        /// <summary>Where on the endless row the wheel stops the k-th time.</summary>
+        int Stop(int k)
         {
-            if (cardU >= 0.5f && cardU - Mathf.Min(Time.unscaledDeltaTime, 0.05f) < 0.5f) GameAudio.Play(Sfx.Item, 0.45f, 0.9f + 0.05f * cardIdx);
+            int p = 0;
+            for (int i = 0; i <= k; i++) { p += i == 0 ? 14 : (i == 4 ? 11 : 7); while (p % 5 != order[i]) p++; }
+            return p;
         }
+        /// <summary>Which place of the row is under the pointer: a quick start, a long run-out, a little past the card and back onto it.</summary>
+        float RowPos(int k, float u)
+        {
+            float from = Stop(k - 1); if (k >= 5) return from;
+            float to = Stop(k), x = Mathf.Clamp01((u - SpinAt(k)) / SpinLen(k));
+            const float a = 0.14f, n = 1.7f;
+            float run = x < a ? x * x / (2f * a) : a / 2f + (1f - a) / (n + 1f) * (1f - Mathf.Pow((1f - x) / (1f - a), n + 1f));
+            run /= a / 2f + (1f - a) / (n + 1f);
+            return Mathf.Lerp(from, to + Overrun, run) - Overrun * Smooth((u - SpinAt(k) - SpinLen(k)) / SettleLen);
+        }
+
+        void TickCards(float dt)
+        {
+            float was = cardU; int k = cardIdx;
+            cardU += dt * (cardRush && k < 5 && cardU < PopAt(k) ? 5f : 1f);
+            if (k >= 5) { if (cardU > OutLen) cardIdx++; return; }
+            bool Passed(float at) => was < at && cardU >= at;
+            int under = Mathf.RoundToInt(RowPos(k, cardU));
+            if (under != cardTick)
+            {   // a small tick for every card that runs past the pointer, softer and higher while it is quick
+                float quick = Mathf.Clamp01((RowPos(k, cardU) - RowPos(k, cardU - 0.02f)) / 0.2f);
+                if (cardTick >= 0 && (under & 1) == 0 || quick < 0.5f) GameAudio.Play(Sfx.Click, Mathf.Lerp(0.4f, 0.16f, quick), Mathf.Lerp(0.95f, 1.25f, quick));
+                cardTick = under;
+            }
+            if (Passed(SpinAt(k) + SpinLen(k) + SettleLen)) GameAudio.Play(Sfx.Coin, 0.4f, 0.9f + 0.05f * k);
+            if (Passed(PopAt(k) + PopLen * 0.5f)) GameAudio.Play(Sfx.Item, 0.45f, 0.9f + 0.05f * k);
+            if (cardU > UpAt(k) + CardLife) NextCard();
+        }
+        void PressCard()
+        {
+            if (cardIdx >= 5) return;
+            if (cardU < UpAt(cardIdx)) cardRush = true;
+            else if (cardU > UpAt(cardIdx) + 0.15f) { GameAudio.Play(Sfx.Click, 0.6f); NextCard(); }
+        }
+        void NextCard() { cardIdx++; cardU = 0f; cardRush = false; }
 
         void RivalCards()
         {
             LoadRivals();
-            if (cardTex == null) { cardTex = LoadArt("Intro/rival_cards", FilterMode.Bilinear); cardCarTex = LoadArt("Intro/card_cars", FilterMode.Bilinear); }
-            float inA = cardIdx == 0 ? Smooth(cardU / 0.4f) : 1f;
+            if (cardTex == null)
+            {
+                cardTex = LoadArt("Intro/rival_cards", FilterMode.Bilinear); cardCarTex = LoadArt("Intro/card_cars", FilterMode.Bilinear); rowTex = LoadArt("Intro/rival_row", FilterMode.Trilinear);
+            }
+            int k = cardIdx; float u = cardU;
+            bool outro = k >= 5, keep = soft; soft = true;
+            float inA = k == 0 ? Smooth(u / 0.4f) : (outro ? 1f - Smooth((u - RetLen - 0.12f) / (OutLen - RetLen - 0.12f)) : 1f), y = RowY, half = 56f * inA;
+            // the band opens and the row rolls in from the right; at the end it rolls out to the left and the band closes
+            float roll = k == 0 ? 340f * Mathf.Pow(1f - Mathf.Clamp01(u / 0.65f), 2f) : (outro ? -340f * Mathf.Pow(Mathf.Clamp01((u - RetLen) / (OutLen - RetLen - 0.08f)), 2f) : 0f);
+            // fwd: 0 = the card lies in the row, 1 = it stands in front
+            float back = k > 0 ? 1f - Smooth((u - 0.1f) / (RetLen - 0.1f)) : 0f, pop = outro ? 0f : Mathf.Clamp01((u - PopAt(k)) / PopLen), fwd = Mathf.Max(back, Smooth(pop));
+            float pos = RowPos(k, u), v = outro ? 0f : (RowPos(k, u + 0.01f) - RowPos(k, u - 0.01f)) / 0.02f;
+            bool landed = !outro && u >= SpinAt(k) + SpinLen(k) + SettleLen;
             Rc(0, 0, VW, VH, new Color(0.03f, 0.01f, 0.08f, 0.62f * inA));
-            if (cardIdx > 0 && cardU < 0.35f) RivalCard(cardIdx - 1, -260f * Mathf.Pow(cardU / 0.35f, 2f), 1f, 99f);      // the last one slides away
-            // the next one slides in face down, then turns over
-            float slide = 1f - Mathf.Clamp01(cardU / 0.42f), flip = Mathf.Clamp01((cardU - 0.4f) / 0.36f);
-            RivalCard(cardIdx, 260f * slide * slide * slide, Mathf.Cos(flip * Mathf.PI), cardU - 0.76f);
-            // which card this is
-            for (int i = 0; i < 5; i++) Rc(VW / 2f - 14f + i * 6f, 173f, 4, 2, i == cardIdx ? K(rivalCol[i]) : new Color(1f, 1f, 1f, i < cardIdx ? 0.6f : 0.25f));
+            // the band the cards run on, with a row of bulbs above and below that chase along with them
+            Rc(0, y - half, VW, half * 2f, new Color(0.05f, 0.02f, 0.1f, 0.72f));
+            for (int e = -1; e <= 1; e += 2)
+            {
+                float ry = y + e * (half + 100f * (1f - inA)) - 2.5f;
+                Rc(0, ry, VW, 5f, K(0x2b2d44)); Rc(0, ry, VW, 0.7f, K(0x8b94b8)); Rc(0, ry + 4.3f, VW, 0.7f, K(0x15101f));
+                for (int i = 0; i < 40; i++)
+                {
+                    float lit = landed ? (Mathf.Sin(u * 16f + (i & 1) * Mathf.PI) > 0f ? 1f : 0.35f) : 0.35f + 0.65f * Mathf.Pow(0.5f + 0.5f * Mathf.Cos((i - pos * 2.2f) * Mathf.PI / 2f), 3f);
+                    lit *= 1f - 0.55f * fwd;
+                    Rc(2.8f + i * 8f, ry + 1.2f, 2.4f, 2.4f, Color.Lerp(K(0x5a3a3a), K(0xffe08a), lit));
+                }
+            }
+
+            // the row itself, the far ones first
+            int mid = Mathf.RoundToInt(pos);
+            for (int ring = 3; ring >= 0; ring--)
+                for (int sd = -1; sd <= 1; sd += 2)
+                {
+                    if (ring == 0 && (sd > 0 || fwd > 0f)) continue;                            // the chosen one is drawn last, in front of everything
+                    int i = mid + sd * ring; float d = i - pos, near = 1f - Smooth(Mathf.Abs(d));
+                    float x = VW / 2f + roll + d * 62f + Mathf.Clamp(d * 1.6f, -1f, 1f) * 8f * Smooth(Mathf.Abs(d) * 1.6f) + sd * (ring == 0 ? 0f : fwd * 24f);
+                    RowCard(((i % 5) + 5) % 5, x, y, Mathf.Lerp(0.41f, RowS, near) * (1f - 0.08f * fwd), 1f, Mathf.Lerp(0.6f, 1f, near) * (1f - 0.5f * fwd), Met(((i % 5) + 5) % 5), v);
+                }
+
+            // the pointer: two gold tongues that every card flicks as it goes by
+            {
+                float f = pos + 0.5f - Mathf.Floor(pos + 0.5f), flick = Mathf.Clamp01(v / 3f) * Mathf.Max(0f, 1f - f * 2.2f), show = Mathf.Clamp01(1f - fwd * 2.5f), beat = landed ? 0.5f + 0.5f * Mathf.Sin((u - PopAt(k)) * 28f) : 0f;
+                rcA = show;
+                if (landed) for (int j = 0; j < 4; j++) { float g = 1.2f + j * 1.3f, hw = CardW * RowS / 2f + g, hh = CardH * RowS / 2f + g; Color gc = A(K(0xffe08a), (0.55f - 0.12f * j) * (0.6f + 0.4f * beat)); Rc(VW / 2f - hw, y - hh, hw * 2f, 1.3f, gc); Rc(VW / 2f - hw, y + hh - 1.3f, hw * 2f, 1.3f, gc); Rc(VW / 2f - hw, y - hh + 1.3f, 1.3f, hh * 2f - 2.6f, gc); Rc(VW / 2f + hw - 1.3f, y - hh + 1.3f, 1.3f, hh * 2f - 2.6f, gc); }
+                for (int e = -1; e <= 1; e += 2)
+                    for (int j = 0; j < 20; j++)
+                    {
+                        float q = j / 20f, w = 13f * (1f - q) + 1f, px = VW / 2f - flick * 5f * q, py = y + e * (60.5f - j * 0.65f + 50f * (1f - inA)) - (e > 0 ? 0.65f : 0f);
+                        Rc(px - w / 2f - 0.9f, py - (e < 0 && j == 0 ? 0.9f : 0f), w + 1.8f, 0.75f + (j == 0 ? 0.9f : 0f), K(0x120a20)); Rc(px - w / 2f, py, w, 0.75f, Color.Lerp(K(0xffe08a), K(0xe08a2a), q)); Rc(px - w / 2f, py, w * 0.3f, 0.75f, K(0xfff6d0));
+                    }
+                rcA = 1f;
+                float ta = show * (k == 0 ? Smooth((u - 0.3f) / 0.4f) : 1f) * inA;
+                if (ta > 0.01f && !outro) Txt(k == 0 ? "MEET YOUR RIVALS" : (k == 4 ? "ONE LEFT..." : "WHO IS NEXT?"), 0, y - 77f, VW, 12f, subStyle, A(K(0xffd166), ta), 0.5f);
+            }
+
+            // the card in front: out of the row, over, and up; and later the same way home
+            if (back > 0f && k > 0)
+            {
+                float c = Mathf.Cos((1f - back) * Mathf.PI), s = Mathf.Lerp(RowS, 1f, back); int r = order[k - 1];
+                if (c > 0f) { zm = s; zfx = VW / 2f; zfy = RowY; RivalCard(r, c, 99f, 1f - u / 0.1f, k); zm = 1f; }
+                else RowCard(r, VW / 2f, y, s, -c, 1f, true, 0f);
+            }
+            else if (fwd > 0f)
+            {
+                float c = Mathf.Cos(Smooth(pop) * Mathf.PI), s = Mathf.Lerp(RowS, 1f, Smooth(pop)) + 0.05f * Mathf.Sin(pop * Mathf.PI); int r = order[k];
+                if (c > 0f) RowCard(r, VW / 2f, y, s, c, 1f, false, 0f);
+                else { soft = pop < 1f; zm = pop < 1f ? s : 1f; zfx = VW / 2f; zfy = RowY; RivalCard(r, -c, u - UpAt(k), 1f, k + 1); zm = 1f; }
+            }
+            soft = false;
+            // how many he has met
+            for (int i = 0; i < 5; i++) Rc(VW / 2f - 14f + i * 6f, 173f, 4, 2, A(i < k || (i == k && pop > 0.5f) ? K(rivalCol[order[i]]) : new Color(1f, 1f, 1f, 0.25f), inA * (i < k || (i == k && pop > 0.5f) ? 1f : 0.25f)));
+            soft = keep;
+        }
+        /// <summary>Has the wheel already stopped on this rival, and the card been put back?</summary>
+        bool Met(int r) { for (int i = 0; i < cardIdx && i < 5; i++) if (order[i] == r) return true; return false; }
+
+        /// <summary>A card as it runs in the row: one big portrait. A rival he has not met yet is only a dark shape and a question mark. v = how fast the row runs, for the smear.</summary>
+        void RowCard(int r, float cx, float cy, float s, float fx, float shade, bool met, float v)
+        {
+            if (cx + CardW * s / 2f < -30f || cx - CardW * s / 2f > VW + 30f) return;
+            Color col = K(rivalCol[r]), dk = Color.Lerp(col, K(0x120a20), 0.62f), lt = Color.Lerp(col, Color.white, 0.55f), ink = K(0x120a20);
+            fx = Mathf.Max(0.02f, fx);
+            void B(float x, float y, float w, float h, Color c) => Rc(cx + (x - CardW / 2f) * s * fx, cy + (y - CardH / 2f) * s, w * s * fx, h * s, Mul(c, shade));
+            B(3f, 0f, CardW - 6f, CardH, ink); B(0f, 3f, CardW, CardH - 6f, ink);
+            B(4f, 1f, CardW - 8f, CardH - 2f, lt); B(1f, 4f, CardW - 2f, CardH - 8f, lt);
+            B(4f, 3f, CardW - 7f, CardH - 4f, dk); B(3f, 4f, CardW - 4f, CardH - 7f, dk);
+            B(4f, 3f, CardW - 8f, CardH - 6f, col); B(3f, 4f, CardW - 6f, CardH - 8f, col);
+            const float M = 7f, PW = CardW - 2f * M, PH = 128f;
+            for (int j = 0; j < 12; j++) B(M, M + j * PH / 12f, PW, PH / 12f + 0.3f, met ? Color.Lerp(Color.Lerp(col, K(0x2a1440), 0.72f), Color.Lerp(col, K(0xffe0b0), 0.35f), j / 13f) : Color.Lerp(K(0x2a1440), Color.Lerp(col, K(0x2a1440), 0.35f), j / 13f));
+            for (int j = 0; j < 7; j++) B(M + 5f + j * 17f, M, 8f, PH, new Color(1f, 1f, 1f, 0.06f));
+            if (rowTex != null)
+            {
+                float w = PW * s * fx, h = PH * s, x0 = cx - w / 2f, y0 = cy + (M - CardH / 2f) * s, dark = met ? shade : 0.05f * shade;
+                Tex(rowTex, x0, y0, w, h, new Rect(r / 5f, 0f, 1f / 5f, 1f), dark);
+                float smear = Mathf.Clamp01((v - 3f) / 8f);
+                if (smear > 0f) for (int j = 1; j <= 3; j++) { texA = 0.3f * smear * (1f - j * 0.22f); float o = Mathf.Min(j * 3.2f * smear * s * 1.6f, w * 0.3f); Tex(rowTex, x0 + o, y0, w - o, h, new Rect(r / 5f, 0f, (1f - o / w) / 5f, 1f), dark); }
+                texA = 1f;
+            }
+            B(M, M + PH + 2f, PW, CardH - 2f * M - PH - 2f, ink);
+            if (met) Dots(rivalName[r], cx, cy + (M + PH + 5.5f - CardH / 2f) * s, 2.2f * s, fx, Mul(lt, shade));
+            else
+            {
+                for (int i = 0; i < 3; i++) B(CardW / 2f - 13f + i * 10f, M + PH + 9f, 6f, 3f, Color.Lerp(col, ink, 0.35f));
+                for (int e = 0; e < 2; e++)                                                    // a chunky question mark over the shape
+                    for (int i = 0; i < 15; i++) if ("##...#.#.....#."[i] == '#') { float q = 9.5f, x = CardW / 2f - 1.5f * q + i % 3 * q, yy = M + 48f + i / 3 * q; if (e == 0) B(x - 2f, yy - 2f, q + 4f, q + 4f, ink); else B(x, yy, q + 0.2f, q + 0.2f, i / 3 == 0 ? lt : col); }
+            }
+        }
+        /// <summary>The small plate letters at any size, gliding.</summary>
+        void Dots(string s, float cx, float y, float dot, float fx, Color c)
+        {
+            int w = -1; foreach (char ch in s) w += font35[ch].Length / 5 + 1;
+            float x = -w / 2f;
+            foreach (char ch in s)
+            {
+                string g = font35[ch]; int n = g.Length / 5;
+                for (int i = 0; i < g.Length; i++) if (g[i] == '#') Rc(cx + (x + i % n) * dot * fx, y + i / n * dot, dot * fx + 0.05f, dot + 0.05f, c);
+                x += n + 1;
+            }
         }
 
-        /// <summary>One card, moved dx sideways. turn: 1 = face up, 0 = edge on, below 0 = the back. u = seconds since it was turned over.</summary>
-        void RivalCard(int r, float dx, float turnIn, float u)
+        /// <summary>The full card. fx: 1 = facing us, 0 = edge on. u = seconds since it was turned over, ink = how much of the writing shows, no = the number on it.</summary>
+        void RivalCard(int r, float fx, float u, float words, int no)
         {
-            float turn = u > 50f ? 1f : -turnIn;                                          // it starts face down (cos = 1) and ends face up (cos = -1)
-            float fx = Mathf.Max(0.02f, Mathf.Abs(turn)), cx = VW / 2f + dx, y0 = 5f - 2f * (1f - fx);
-            bool keep = soft; soft = fx < 0.999f || Mathf.Abs(dx) > 0.01f;                // it glides while it moves and is dot-sharp once it rests
+            fx = Mathf.Max(0.02f, fx); float cx = VW / 2f, y0 = 5f;
+            bool keep = soft; soft = fx < 0.999f || zm != 1f;                             // it glides while it moves and is dot-sharp once it rests
             Color col = K(rivalCol[r]), dk = Color.Lerp(col, K(0x120a20), 0.62f), lt = Color.Lerp(col, Color.white, 0.55f), ink = K(0x120a20), paper = K(0x241a38);
             void B(float x, float y, float w, float h, Color c) => Rc(cx + (x - CardW / 2f) * fx, y0 + y, w * fx, h, c);
 
@@ -3524,18 +3679,8 @@ namespace DuskDrift
             B(4f, 2f, CardW - 7f, CardH - 3f, dk); B(2f, 4f, CardW - 3f, CardH - 7f, dk);
             B(4f, 2f, CardW - 8f, CardH - 4f, col); B(2f, 4f, CardW - 4f, CardH - 8f, col);
 
-            if (turn < 0f)
-            {   // the back: a sun going down over a road
-                B(6f, 6f, CardW - 12f, CardH - 12f, K(0x2a1440));
-                for (int i = 0; i < 12; i++) B(6f, 6f + i * 6f, CardW - 12f, 6f, Color.Lerp(K(0x2a1440), K(0xff5c8a), i / 14f));
-                for (int j = -26; j < 26; j += 2) { float hw = Mathf.Sqrt(26f * 26f - j * j); if (j > 0 && (j / 2) % 3 == 0) continue; B(CardW / 2f - hw, 66f + j, hw * 2f, 2f, Color.Lerp(K(0xffe27a), K(0xff8a2a), (j + 26f) / 52f)); }
-                B(6f, 78f, CardW - 12f, CardH - 84f, K(0x1a1030));
-                for (int j = 0; j < 78; j += 2) { float hw = 4f + j * 0.62f; B(CardW / 2f - hw, 78f + j, hw * 2f, 2f, K(0x2f2745)); B(CardW / 2f - hw, 78f + j, 1.5f, 2f, col); B(CardW / 2f + hw - 1.5f, 78f + j, 1.5f, 2f, col); if ((j / 8 & 1) == 0) B(CardW / 2f - 0.5f - j * 0.015f, 78f + j, 1f + j * 0.03f, 2f, K(0xffd166)); }
-                soft = keep; return;
-            }
-
             const float M = 6f;                                                           // the margin inside the frame
-            float a = Mathf.Clamp01(u / 0.25f);                                           // the writing comes up once it lies flat
+            float a = Mathf.Clamp01(u / 0.25f) * Mathf.Clamp01(words);                                           // the writing comes up once it lies flat
             B(M, 5f, CardW - 2f * M, 14f, ink);
             // the picture: rays in the driver's colour behind the portrait, the car on its bay beside it
             B(M, 21f, 52f, 70f, dk);
@@ -3580,7 +3725,7 @@ namespace DuskDrift
             {
                 float tx = cx - CardW / 2f;
                 Txt(rivalName[r], tx + M + 4f, y0 + 5f, 90f, 14f, cardName, A(lt, a), 0.6f);
-                Txt("RIVAL " + (r + 1) + " / 5", tx + CardW - M - 44f, y0 + 5f, 41f, 14f, cardRight, new Color(1f, 1f, 1f, 0.85f * a), 0.4f);
+                Txt("RIVAL " + no + " / 5", tx + CardW - M - 44f, y0 + 5f, 41f, 14f, cardRight, new Color(1f, 1f, 1f, 0.85f * a), 0.4f);
                 Txt(rivalCar[r], tx + rx, y0 + 22f, rw, 9f, cardMid, A(Color.white, a), 0.45f);
                 Txt(spec.name, tx + rx, y0 + 78f, rw, 7f, cardMid, A(lt, a), 0.4f);
                 Txt(spec.type, tx + rx, y0 + 84f, rw, 6f, cardMidSmall, new Color(1f, 1f, 1f, 0.75f * a), 0.3f);

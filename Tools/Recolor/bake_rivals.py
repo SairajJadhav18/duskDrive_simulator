@@ -1,5 +1,5 @@
 """The five rival drivers, front view, in the same drawing style as the hero (figure.py): our own art.
-Bakes rivals_hd.bytes (podium, six frames each: 0 standing, 1 breathing in, 2 blinking, 3-5 a move of their own; one row per driver)
+Bakes rival_row.bytes (closer portraits for the roulette), rivals_hd.bytes (podium, six frames each: 0 standing, 1 breathing in, 2 blinking, 3-5 a move of their own; one row per driver)
 and rival_cards.bytes (large portraits for the introduction cards, five side by side). Usage: python3 bake_rivals.py [preview.png]"""
 import math, os, sys
 from figure import *
@@ -219,12 +219,16 @@ def fdraw(R):
 
 BOX = (-22, -78, 24, 2); HD = 3.0                       # 46 x 80 units; 138 x 240 pixels a frame
 CARD = (-15.5, -77.5, 15.5, -35.5); CD = 10.0           # head and shoulders, 310 x 420
+ROW = (-15.5, -77.5, 15.5, -44.5); RD = 14.2            # the same, closer, for the cards running in the row: 440 x 468
 if __name__ == '__main__':
     w, h = int(46 * HD), int(80 * HD); S = Image.new('RGBA', (w * 6, h * 5), (0, 0, 0, 0)); C = Image.new('RGBA', (1550, 420), (0, 0, 0, 0))
     for r, R in enumerate(RIVALS):
         for fr in range(6): S.paste(render(pose(r, fr), HD, BOX, fn=fdraw(R), lw=.55), (fr * w, r * h))
         C.paste(render(pose(r, 0), CD, CARD, fn=fdraw(R)), (r * 310, 0))
     bleed(S).save(OUT + 'rivals_hd.bytes', 'PNG'); bleed(C).save(OUT + 'rival_cards.bytes', 'PNG'); print(S.size, C.size)
+    T = [render(pose(r, 0), RD, ROW, fn=fdraw(R)) for r, R in enumerate(RIVALS)]; L = Image.new('RGBA', (T[0].width * 5, T[0].height), (0, 0, 0, 0))
+    for r, im in enumerate(T): L.paste(im, (r * im.width, 0))
+    bleed(L).save(OUT + 'rival_row.bytes', 'PNG'); print(L.size)
     if len(sys.argv) > 1:
         V = Image.new('RGBA', (1550, 420 + 480), (64, 50, 96, 255)); V.alpha_composite(C, (0, 0))
         for r in range(5):
