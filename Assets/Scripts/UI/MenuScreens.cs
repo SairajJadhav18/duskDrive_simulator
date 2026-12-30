@@ -207,37 +207,64 @@ namespace DuskDrift
             new[] { "PIXEL CHARACTER BASE ANIMATIONS", "Retraissance  ·  CC0", "The base our hero in the intro is drawn after" },
         };
 
+        /// <summary>The maker's name and story for the About page. Left empty, the "ABOUT THE MAKER" section is not drawn at all.
+        /// Paragraphs are separated by a new line.</summary>
+        public static string MakerName = "";
+        public static string MakerStory = "";
+
         void DrawAbout(float W, float H, float k)
         {
-            float pw = 1000f * s, ph = 820f * s;
+            bool maker = !string.IsNullOrEmpty(MakerStory);
+            float contentW = (1000f - 100f) * s;
+            var wrap = new GUIStyle(small) { wordWrap = true, alignment = TextAnchor.UpperLeft };
+            var storyStyle = new GUIStyle(small) { wordWrap = true, alignment = TextAnchor.UpperLeft, fontSize = Mathf.Max(8, Mathf.RoundToInt(24f * s)) };
+            float storyH = maker ? storyStyle.CalcHeight(new GUIContent(MakerStory), contentW - 48f * s) + 36f * s : 0f;
+            float creditBoxH = 128f * s;
+
+            // Everything stacks from the top; the panel is as tall as the content, up to the screen
+            float ph = 135f * s + 84f * s                          // banner + title lines
+                     + (maker ? 50f * s + storyH + 22f * s : 0f)   // maker heading + box
+                     + 50f * s + AboutCredits.Length * (creditBoxH + 12f * s) + 40f * s   // credits heading + boxes + note
+                     + 130f * s;                                   // back button
+            ph = Mathf.Min(ph, H - 60f * s);
+            float pw = 1000f * s;
             float px = (W - pw) / 2f, py = (H - ph) / 2f;
             UiKit.Panel(new Rect(px, py, pw, ph), k);
             var banner = new Rect(px - 20f * s, py + 18f * s, pw + 40f * s, 92f * s);
             UiKit.Nine(banner, UiKit.ButtonTex(ButtonSkin.Steel), UiArt.ButtonSize, UiArt.ButtonBorder, k, Color.white);
             UiKit.Outlined(banner, "ABOUT", bannerStyle, Gold, new Color(0.25f, 0.10f, 0.05f), 3f * s);
 
-            float rx = px + 50f * s, rw = pw - 100f * s, y = py + 135f * s;
+            float rx = px + 50f * s, rw = pw - 100f * s, y = py + 130f * s;
             var centre = new GUIStyle(small) { alignment = TextAnchor.MiddleCenter };
-            UiKit.Embossed(new Rect(rx, y, rw, 44f * s), "DUSK DRIFT  ·  DRIFT TO CHARGE, BOOST TO WIN", centre, Cream, k * 0.5f);
-            UiKit.Embossed(new Rect(rx, y + 40f * s, rw, 34f * s), "The road, scenery, menus, sound and music are all made in code.", centre, new Color(1f, 1f, 1f, 0.8f), k * 0.5f);
+            UiKit.Embossed(new Rect(rx, y, rw, 40f * s), "DUSK DRIFT  ·  DRIFT TO CHARGE, BOOST TO WIN", centre, Cream, k * 0.5f);
+            UiKit.Embossed(new Rect(rx, y + 36f * s, rw, 32f * s), "The road, scenery, menus, sound and music are all made in code.", centre, new Color(1f, 1f, 1f, 0.8f), k * 0.5f);
+            y += 84f * s;
 
-            y += 100f * s;
             var head = new GUIStyle(label) { fontSize = Mathf.Max(8, Mathf.RoundToInt(28f * s)) };
+            if (maker)
+            {
+                UiKit.Embossed(new Rect(rx, y, rw, 40f * s), string.IsNullOrEmpty(MakerName) ? "ABOUT THE MAKER" : "ABOUT THE MAKER  ·  " + MakerName.ToUpper(), head, Gold, k * 0.6f);
+                y += 50f * s;
+                var sbox = new Rect(rx, y, rw, storyH);
+                UiKit.Inset(sbox, k);
+                GUI.Label(new Rect(sbox.x + 24f * s, sbox.y + 18f * s, sbox.width - 48f * s, storyH - 24f * s), MakerStory, storyStyle);
+                y += storyH + 22f * s;
+            }
+
             UiKit.Embossed(new Rect(rx, y, rw, 40f * s), "CREDITS", head, Gold, k * 0.6f);
             y += 50f * s;
-            var wrap = new GUIStyle(small) { wordWrap = true, alignment = TextAnchor.UpperLeft };
             foreach (var c in AboutCredits)
             {
-                var box = new Rect(rx, y, rw, 150f * s);
+                var box = new Rect(rx, y, rw, creditBoxH);
                 UiKit.Inset(box, k);
-                UiKit.Embossed(new Rect(box.x + 24f * s, box.y + 14f * s, box.width - 48f * s, 34f * s), c[0], small, Cream, k * 0.5f);
-                UiKit.Embossed(new Rect(box.x + 24f * s, box.y + 50f * s, box.width - 48f * s, 30f * s), c[1], small, Gold, k * 0.5f);
-                GUI.Label(new Rect(box.x + 24f * s, box.y + 86f * s, box.width - 48f * s, 56f * s), c[2], wrap);
-                y += 164f * s;
+                UiKit.Embossed(new Rect(box.x + 24f * s, box.y + 12f * s, box.width - 48f * s, 32f * s), c[0], small, Cream, k * 0.5f);
+                UiKit.Embossed(new Rect(box.x + 24f * s, box.y + 44f * s, box.width - 48f * s, 28f * s), c[1], small, Gold, k * 0.5f);
+                GUI.Label(new Rect(box.x + 24f * s, box.y + 76f * s, box.width - 48f * s, 48f * s), c[2], wrap);
+                y += creditBoxH + 12f * s;
             }
             UiKit.Embossed(new Rect(rx, y, rw, 30f * s), "The full list, with links and licences, is in CREDITS.md in the project.", new GUIStyle(hint) { alignment = TextAnchor.MiddleCenter }, new Color(1f, 1f, 1f, 0.75f), k * 0.4f);
 
-            var back = new Rect(px + (pw - 420f * s) / 2f, py + ph - 120f * s, 420f * s, 88f * s);
+            var back = new Rect(px + (pw - 420f * s) / 2f, py + ph - 110f * s, 420f * s, 88f * s);
             if (UiKit.Button(back, "BACK", btn, ButtonSkin.Green, k, Cream, true)) CloseAbout();
             UiKit.Embossed(new Rect(px, py + ph + 8f * s, pw, 30f * s), "ENTER or ESC: back", hint, new Color(1f, 1f, 1f, 0.75f), k);
         }
